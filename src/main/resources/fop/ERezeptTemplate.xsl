@@ -387,10 +387,19 @@
                                                     </xsl:if>
                                                 </fo:block>
                                                 <fo:block>
-                                                    <xsl:value-of
-                                                            select="fhir:Bundle/fhir:entry/fhir:resource/fhir:MedicationRequest/fhir:dosageInstruction/fhir:text/@value"/>
-                                                    <xsl:value-of
-                                                            select="fhir:Bundle/fhir:entry/fhir:resource/fhir:MedicationRequest/fhir:dosageInstruction/fhir:patientInstruction/@value"/><!-- 128 -->
+                                                    <!-- KBV eRP 1.4: structured dosages only carry their text in renderedDosageInstruction -->
+                                                    <xsl:variable name="renderedDosage" select="fhir:Bundle/fhir:entry/fhir:resource/fhir:MedicationRequest/fhir:extension[@url='http://hl7.org/fhir/5.0/StructureDefinition/extension-MedicationRequest.renderedDosageInstruction']/fhir:valueMarkdown/@value"/>
+                                                    <xsl:choose>
+                                                        <xsl:when test="string-length($renderedDosage) &gt; 0">
+                                                            <xsl:value-of select="$renderedDosage"/>
+                                                        </xsl:when>
+                                                        <xsl:otherwise>
+                                                            <xsl:value-of
+                                                                    select="fhir:Bundle/fhir:entry/fhir:resource/fhir:MedicationRequest/fhir:dosageInstruction/fhir:text/@value"/>
+                                                            <xsl:value-of
+                                                                    select="fhir:Bundle/fhir:entry/fhir:resource/fhir:MedicationRequest/fhir:dosageInstruction/fhir:patientInstruction/@value"/>
+                                                        </xsl:otherwise>
+                                                    </xsl:choose><!-- 128 -->
                                                 </fo:block>
                                                 <xsl:if test="fhir:Bundle/fhir:entry/fhir:resource/fhir:Medication/fhir:code/fhir:coding/fhir:code/@value != 'freitext' and fhir:Bundle/fhir:entry/fhir:resource/fhir:Medication/fhir:code/fhir:coding/fhir:code/@value != 'wirkstoff' and fhir:Bundle/fhir:entry/fhir:resource/fhir:Medication/fhir:code/fhir:coding/fhir:code/@value != 'rezeptur'">
                                                     <fo:block>

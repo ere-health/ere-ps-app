@@ -263,7 +263,7 @@ public class GenerateKBVCertificationBundlesService {
 
         medication.setId(UUID.randomUUID().toString())
                 .getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_Ingredient|1.3");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_Ingredient|1.4");
 
 
         Coding medicationCategory = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_ERP_Medication_Category", "00", null);
@@ -364,7 +364,7 @@ public class GenerateKBVCertificationBundlesService {
 
         medication.setId(UUID.randomUUID().toString())
                 .getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_PZN|1.3");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_PZN|1.4");
 
 
         Coding medicationCategory = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_ERP_Medication_Category", "00", null);
@@ -412,7 +412,7 @@ public class GenerateKBVCertificationBundlesService {
 
         medication.setId(UUID.randomUUID().toString())
                 .getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_FreeText|1.3");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_FreeText|1.4");
 
 
         Coding medicationCategory = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_ERP_Medication_Category", "00", null);
@@ -464,11 +464,11 @@ public class GenerateKBVCertificationBundlesService {
         medicationRequest.setId(UUID.randomUUID().toString());
 
         medicationRequest.getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Prescription|1.3");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Prescription|1.4");
 
-        Coding valueCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_ERP_StatusCoPayment",
+        Coding valueCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_FOR_StatusCoPayment",
                 statusCoPayment, null);
-        Extension coPayment = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_StatusCoPayment", valueCoding);
+        Extension coPayment = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_FOR_StatusCoPayment", valueCoding);
         medicationRequest.addExtension(coPayment);
 
         // emergencyServiceFeeParam default false
@@ -558,9 +558,7 @@ public class GenerateKBVCertificationBundlesService {
             medicationRequest.setNote(Arrays.asList(new Annotation().setText(note)));
         }
 
-        medicationRequest.addDosageInstruction().setText(dosageInstruction).addExtension().setUrl(
-                "https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_DosageFlag"
-        ).setValue(new BooleanType(dosageFlag));
+        KBVFHIRUtil.setFreeTextDosage(medicationRequest, dosageInstruction, dosageFlag);
 
 
         MedicationRequest.MedicationRequestDispenseRequestComponent dispenseRequest = new MedicationRequestDispenseRequestComponent();

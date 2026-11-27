@@ -241,7 +241,7 @@ public class PrefillPrescriptionService {
 		Organization organization = new Organization();
 
 		organization.setId(UUID.randomUUID().toString()).getMeta()
-				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Organization|1.2");
+				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Organization|1.3");
 
 		Identifier identifier = organization.addIdentifier();
 
@@ -287,7 +287,7 @@ public class PrefillPrescriptionService {
 		Practitioner practitioner = new Practitioner();
 
 		practitioner.setId(UUID.randomUUID().toString()).getMeta()
-				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Practitioner|1.2");
+				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Practitioner|1.3");
 
 		Identifier identifier = practitioner.addIdentifier();
 		CodeableConcept identifierCodeableConcept = identifier.getType();
@@ -381,7 +381,7 @@ public class PrefillPrescriptionService {
 		Medication medication = new Medication();
 
 		medication.setId(UUID.randomUUID().toString()).getMeta()
-				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_PZN|1.3");
+				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_PZN|1.4");
 
 		Coding medicationType = new Coding("http://snomed.info/sct", "763158003", "Medicinal product (product)");
 		medicationType.setVersion("http://snomed.info/sct/11000274103/version/20240515");
@@ -412,6 +412,9 @@ public class PrefillPrescriptionService {
 				darreichungsform, "");
 		medication.setForm(new CodeableConcept().addCoding(formCoding));
 
+		// ingredient is mandatory for PZN prescriptions but not known here
+		KBVFHIRUtil.addUnknownIngredient(medication);
+
 		return medication;
 	}
 
@@ -424,7 +427,7 @@ public class PrefillPrescriptionService {
 
 		medicationRequest.setId(UUID.randomUUID().toString());
 
-		medicationRequest.getMeta().addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Prescription|1.3");
+		medicationRequest.getMeta().addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Prescription|1.4");
 
 		Coding valueCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_FOR_StatusCoPayment", "0", null);
 		Extension coPayment = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_FOR_StatusCoPayment",
@@ -461,9 +464,8 @@ public class PrefillPrescriptionService {
 
 		medicationRequest.setNote(Arrays.asList(new Annotation().setText("")));
 
-		medicationRequest.addDosageInstruction().setText("").addExtension()
-				.setUrl("https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_DosageFlag")
-				.setValue(new BooleanType(true));
+		// the dosage text is filled in by the user later on
+		KBVFHIRUtil.setFreeTextDosage(medicationRequest, "", true);
 
 		MedicationRequest.MedicationRequestDispenseRequestComponent dispenseRequest = new MedicationRequestDispenseRequestComponent();
 		Quantity quantity = new Quantity();
@@ -526,7 +528,7 @@ public class PrefillPrescriptionService {
 		Patient patient = new Patient();
 		patient.setId(UUID.randomUUID().toString())
 				.getMeta()
-				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Patient|1.2");
+				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Patient|1.3");
 		Identifier identifier = patient.addIdentifier();
 				CodeableConcept identifierCodeableConcept = identifier.getType();
 		identifierCodeableConcept.addCoding()
@@ -553,7 +555,7 @@ public class PrefillPrescriptionService {
 		Coverage coverage = new Coverage();
 		coverage.setId(UUID.randomUUID().toString())
 				.getMeta()
-				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Coverage|1.2");
+				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Coverage|1.3");
 		Coding besonderePersonengruppe = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_SFHIR_KBV_PERSONENGRUPPE", "00", null);
 		Extension besonderePersonengruppeEx = new Extension("http://fhir.de/StructureDefinition/gkv/besondere-personengruppe", besonderePersonengruppe);
 		coverage.addExtension(besonderePersonengruppeEx);
@@ -575,7 +577,7 @@ public class PrefillPrescriptionService {
 		Medication medication = new Medication();
 		medication.setId(UUID.randomUUID().toString())
 				.getMeta()
-				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_FreeText|1.3");
+				.addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_FreeText|1.4");
 		Coding medicationCategory = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_ERP_Medication_Category", "00",null);
 		Extension medicationCategoryEx = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_Medication_Category", medicationCategory);
 		medication.addExtension(medicationCategoryEx);
@@ -591,7 +593,7 @@ public class PrefillPrescriptionService {
 				practitioner.getIdElement().getIdPart(),
 				coverage.getIdElement().getIdPart()
 		);
-		medicationRequest.getDosageInstruction().get(0).setText("Zu Testzwecken");
+		KBVFHIRUtil.setFreeTextDosage(medicationRequest, "Zu Testzwecken", true);
 
         return KBVFHIRUtil.assembleBundle(practitioner, organization, patient, coverage, medication,
 				medicationRequest, null, null);
