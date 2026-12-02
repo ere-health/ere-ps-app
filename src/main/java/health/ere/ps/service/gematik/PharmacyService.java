@@ -96,6 +96,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import java.util.zip.GZIPInputStream;
@@ -560,7 +561,7 @@ public class PharmacyService implements AutoCloseable {
             readEPrescriptionsMXBean.increaseAccept();
         } catch (Throwable t) {
             readEPrescriptionsMXBean.increaseAcceptFailed();
-            String msg = String.format("[%s] Could not process %s secret: %s", correlationId, token, secret);
+            String msg = String.format("[%s] Could not process %s", correlationId, maskAccessCode(token));
             log.log(Level.SEVERE, msg, t);
             return null;
         }
@@ -580,7 +581,7 @@ public class PharmacyService implements AutoCloseable {
             }
             if (Response.Status.Family.familyOf(response2.getStatus()) != Response.Status.Family.SUCCESSFUL) {
                 appendFailedRejectToFile(prescriptionId, secret, runtimeConfig);
-                log.warning("Could not reject " + token + "prescriptionId: " + prescriptionId + " secret: " + secret + " " + rejectResponse);
+                log.warning("Could not reject " + maskAccessCode(token) + " prescriptionId: " + prescriptionId + " " + rejectResponse);
             }
             readEPrescriptionsMXBean.increaseReject();
 
@@ -591,11 +592,27 @@ public class PharmacyService implements AutoCloseable {
             readEPrescriptionsMXBean.increaseRejectFailed();
             appendFailedRejectToFile(prescriptionId, secret, runtimeConfig);
             String msg = String.format(
-                "[%s] Could not process %s prescriptionId: %s secret: %s", correlationId, token, prescriptionId, secret
+                "[%s] Could not process %s prescriptionId: %s", correlationId, maskAccessCode(token), prescriptionId
             );
             log.log(Level.SEVERE, msg, t);
             return null;
         }
+    }
+
+    private static final Pattern ACCESS_CODE_PARAMETER = Pattern.compile("(^|[?&])ac=[^&]*");
+
+    /**
+     * Replaces the value of the {@code ac} query parameter in an {@code $accept} token with
+     * {@code <redacted>}, so the token can be written to the log.
+     *
+     * <p>Together with the Task ID, the access code authorises {@code $accept} against the
+     * E-Rezept-Fachdienst and must not appear in the log.
+     */
+    public static String maskAccessCode(String token) {
+        if (token == null) {
+            return null;
+        }
+        return ACCESS_CODE_PARAMETER.matcher(token).replaceAll("$1ac=<redacted>");
     }
 
     private static @NotNull Charset getCharset(Response response) {
@@ -668,14 +685,14 @@ public class PharmacyService implements AutoCloseable {
                 }
             }
             if (Response.Status.Family.familyOf(response.getStatus()) != Response.Status.Family.SUCCESSFUL) {
-                log.warning("Retry reject failed for prescriptionId: " + prescriptionId + " secret: " + secret + " " + rejectResponse);
+                log.warning("Retry reject failed for prescriptionId: " + prescriptionId + " " + rejectResponse);
                 return false;
             } else {
                 readEPrescriptionsMXBean.increaseReject();
                 return true;
             }
         } catch (Throwable t) {
-            log.log(Level.SEVERE, "Retry reject failed for prescriptionId: " + prescriptionId + " secret: " + secret, t);
+            log.log(Level.SEVERE, "Retry reject failed for prescriptionId: " + prescriptionId, t);
             return false;
         }
     }

@@ -44,6 +44,7 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -283,5 +284,37 @@ class PharmacyServiceTest {
         pharmacyService.readEPrescriptionsMXBean = mock(ReadEPrescriptionsMXBeanImpl.class);
         when(pharmacyService.bearerTokenService.getBearerToken(any())).thenReturn("BearerToken");
         return pharmacyService;
+    }
+
+    private static final String SYNTHETIC_ACCESS_CODE = "0123456789abcdef".repeat(4);
+
+    @Test
+    void maskAccessCodeRedactsAccessCodeAtEndOfToken() {
+        String masked = PharmacyService.maskAccessCode("/Task/test-task/$accept?ac=" + SYNTHETIC_ACCESS_CODE);
+
+        assertEquals("/Task/test-task/$accept?ac=<redacted>", masked);
+    }
+
+    @Test
+    void maskAccessCodeRedactsAccessCodeInMiddleOfQuery() {
+        String masked = PharmacyService.maskAccessCode(
+            "/Task/test-task/$accept?foo=bar&ac=" + SYNTHETIC_ACCESS_CODE + "&other=1");
+
+        assertEquals("/Task/test-task/$accept?foo=bar&ac=<redacted>&other=1", masked);
+        assertFalse(masked.contains(SYNTHETIC_ACCESS_CODE), masked);
+    }
+
+    @Test
+    void maskAccessCodeLeavesTokenWithoutAccessCodeUnchanged() {
+        String token = "/Task/test-task/$accept";
+        String tokenWithSimilarParameter = "/Task/test-task/$accept?mac=unchanged";
+
+        assertEquals(token, PharmacyService.maskAccessCode(token));
+        assertEquals(tokenWithSimilarParameter, PharmacyService.maskAccessCode(tokenWithSimilarParameter));
+    }
+
+    @Test
+    void maskAccessCodeReturnsNullForNull() {
+        assertNull(PharmacyService.maskAccessCode(null));
     }
 }

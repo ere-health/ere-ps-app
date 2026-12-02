@@ -134,13 +134,13 @@ public class CETPServerHandler extends AbstractCETPEventHandler {
 
                 String taskId = task.getIdentifier().stream().filter(t -> "https://gematik.de/fhir/erp/NamingSystem/GEM_ERP_NS_PrescriptionId".equals(t.getSystem())).map(Identifier::getValue).findAny().orElse(null);
                 String accessCode = task.getIdentifier().stream().filter(t -> "https://gematik.de/fhir/erp/NamingSystem/GEM_ERP_NS_AccessCode".equals(t.getSystem())).map(Identifier::getValue).findAny().orElse(null);
-                log.fine("TaskId: " + taskId + " AccessCode: " + accessCode);
+                log.fine("TaskId: " + taskId);
                 String token = "/Task/" + taskId + "/$accept?ac=" + accessCode;
                 try {
                     Bundle bundleEPrescription = pharmacyService.accept(correlationId, token, runtimeConfig);
                     bundles.add(parser.encodeToString(bundleEPrescription));
                 } catch (Exception e) {
-                    bundles.add(String.format("[%s] Error for %s -> %s", correlationId, token, e.getMessage()));
+                    bundles.add(String.format("[%s] Error for %s -> %s", correlationId, PharmacyService.maskAccessCode(token), e.getMessage()));
                 }
             }
         }
