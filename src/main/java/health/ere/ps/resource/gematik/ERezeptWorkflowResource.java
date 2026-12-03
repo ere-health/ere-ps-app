@@ -14,6 +14,7 @@ import health.ere.ps.model.gematik.BundleWithAccessCodeOrThrowable;
 import health.ere.ps.service.fhir.FHIRService;
 import health.ere.ps.service.gematik.ERezeptWorkflowService;
 import health.ere.ps.service.gematik.PrefillPrescriptionService;
+import health.ere.ps.service.gematik.TestPrescriptionPersonaliser;
 import health.ere.ps.service.pdf.DocumentService;
 import jakarta.inject.Inject;
 import jakarta.servlet.http.HttpServletRequest;
@@ -198,13 +199,22 @@ public class ERezeptWorkflowResource {
 
     @POST
     @Path("test-prescription")
-    public Response testConfigurationsByCreatingTestPrescription() throws
+    public Response testConfigurationsByCreatingTestPrescription(
+        @QueryParam("kvnr") String kvnr,
+        @QueryParam("given") String given,
+        @QueryParam("family") String family,
+        @QueryParam("iknr") String iknr,
+        @QueryParam("medication") String medication,
+        @QueryParam("empIdentifier") String empIdentifier) throws
         FaultMessage, de.gematik.ws.conn.certificateservice.wsdl.v6.FaultMessage, InvalidNameException,
         CertificateEncodingException, IOException, CryptoException, ParseException, ERezeptWorkflowException,
         FOPException, TransformerException {
 
         RuntimeConfig runtimeConfig = extractRuntimeConfigFromHeaders(httpServletRequest, userConfig);
         Bundle bundle = prefillPrescriptionService.getTestPrescriptionBundle(runtimeConfig);
+        // Optional: a test prescription for a specific test eGK instead of the built-in patient.
+        TestPrescriptionPersonaliser.personalise(bundle, kvnr, given, family, iknr, medication);
+        TestPrescriptionPersonaliser.linkToMedicationPlan(bundle, empIdentifier);
 
         Task task = eRezeptWorkflowService.createERezeptTask(true, runtimeConfig, "160");
         String taskId = null;
