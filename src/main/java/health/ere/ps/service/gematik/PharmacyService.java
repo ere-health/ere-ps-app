@@ -537,7 +537,7 @@ public class PharmacyService implements AutoCloseable {
     public Bundle accept(String correlationId, String token, RuntimeConfig runtimeConfig) {
         String secret = "";
         byte[] data;
-        Task task;
+        Task task = null;
         try (Response response = client.target(appConfig.getPrescriptionServiceURL() + token).request()
             .header("Content-Type", "application/fhir+xml")
             .header("User-Agent", appConfig.getUserAgent())
@@ -562,11 +562,18 @@ public class PharmacyService implements AutoCloseable {
         } catch (Throwable t) {
             readEPrescriptionsMXBean.increaseAcceptFailed();
             String msg = String.format("[%s] Could not process %s", correlationId, maskAccessCode(token));
+            if (task != null && StringUtils.isNotEmpty(secret)) {
+                // $accept succeeded, so the task is in progress at the Fachdienst and has to be rejected.
+                // The secret must not be logged, so the retry file is the only record of it.
+                String prescriptionId = getPrescriptionId(task);
+                appendFailedRejectToFile(prescriptionId, secret, runtimeConfig);
+                msg += String.format(" prescriptionId: %s, stored in %s for reject retry", prescriptionId, failedRejectsFile);
+            }
             log.log(Level.SEVERE, msg, t);
             return null;
         }
 
-        String prescriptionId = task.getIdentifier().stream().filter(t -> "https://gematik.de/fhir/erp/NamingSystem/GEM_ERP_NS_PrescriptionId".equals(t.getSystem())).map(t -> t.getValue()).findAny().orElse(null);
+        String prescriptionId = getPrescriptionId(task);
 
         try (Response response2 = client.target(appConfig.getPrescriptionServiceURL()).path("/Task/" + prescriptionId + "/$reject")
             .queryParam("secret", secret).request()
@@ -581,7 +588,8 @@ public class PharmacyService implements AutoCloseable {
             }
             if (Response.Status.Family.familyOf(response2.getStatus()) != Response.Status.Family.SUCCESSFUL) {
                 appendFailedRejectToFile(prescriptionId, secret, runtimeConfig);
-                log.warning("Could not reject " + maskAccessCode(token) + " prescriptionId: " + prescriptionId + " " + rejectResponse);
+                log.warning("Could not reject " + maskAccessCode(token) + " prescriptionId: " + prescriptionId
+                    + ", stored in " + failedRejectsFile + " for reject retry " + rejectResponse);
             }
             readEPrescriptionsMXBean.increaseReject();
 
@@ -592,11 +600,18 @@ public class PharmacyService implements AutoCloseable {
             readEPrescriptionsMXBean.increaseRejectFailed();
             appendFailedRejectToFile(prescriptionId, secret, runtimeConfig);
             String msg = String.format(
-                "[%s] Could not process %s prescriptionId: %s", correlationId, maskAccessCode(token), prescriptionId
+                "[%s] Could not process %s prescriptionId: %s, stored in %s for reject retry",
+                correlationId, maskAccessCode(token), prescriptionId, failedRejectsFile
             );
             log.log(Level.SEVERE, msg, t);
             return null;
         }
+    }
+
+    private static String getPrescriptionId(Task task) {
+        return task.getIdentifier().stream()
+            .filter(t -> "https://gematik.de/fhir/erp/NamingSystem/GEM_ERP_NS_PrescriptionId".equals(t.getSystem()))
+            .map(t -> t.getValue()).findAny().orElse(null);
     }
 
     private static final Pattern ACCESS_CODE_PARAMETER = Pattern.compile("(^|[?&])ac=[^&]*");

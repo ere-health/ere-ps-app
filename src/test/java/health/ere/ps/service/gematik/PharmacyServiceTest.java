@@ -15,6 +15,7 @@ import health.ere.ps.config.AppConfig;
 import health.ere.ps.config.RuntimeConfig;
 import health.ere.ps.jmx.ReadEPrescriptionsMXBeanImpl;
 import health.ere.ps.model.config.UserConfigurations;
+import health.ere.ps.service.fhir.FHIRService;
 import health.ere.ps.service.connector.provider.MultiConnectorServicesProvider;
 import health.ere.ps.service.gematik.PharmacyService.ReadVSDResult;
 import health.ere.ps.service.idp.BearerTokenService;
@@ -24,13 +25,19 @@ import jakarta.ws.rs.client.WebTarget;
 import jakarta.ws.rs.core.Response;
 import jakarta.xml.bind.DatatypeConverter;
 import jakarta.xml.ws.Holder;
+import org.hl7.fhir.r4.model.Binary;
+import org.hl7.fhir.r4.model.Bundle;
+import org.hl7.fhir.r4.model.Task;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.invocation.InvocationOnMock;
 import org.mockito.stubbing.Answer;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
@@ -45,6 +52,7 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -316,5 +324,65 @@ class PharmacyServiceTest {
     @Test
     void maskAccessCodeReturnsNullForNull() {
         assertNull(PharmacyService.maskAccessCode(null));
+    }
+
+    @Test
+    void acceptStoresTaskForRejectRetryWhenProcessingFailsAfterAccept() throws Exception {
+        String prescriptionId = "test-prescription-id";
+        String secret = "test-secret";
+        Bundle acceptBundle = new Bundle();
+        Task task = new Task();
+        task.addIdentifier().setSystem("https://gematik.de/fhir/erp/NamingSystem/GEM_ERP_NS_PrescriptionId").setValue(prescriptionId);
+        task.addIdentifier().setSystem("https://gematik.de/fhir/erp/NamingSystem/GEM_ERP_NS_Secret").setValue(secret);
+        acceptBundle.addEntry().setResource(task);
+        // Not a valid PKCS#7 structure, so processing fails after $accept succeeded
+        acceptBundle.addEntry().setResource(new Binary().setData("not signed".getBytes(StandardCharsets.UTF_8)));
+        String acceptResponse = FHIRService.getFhirContext().newXmlParser().encodeResourceToString(acceptBundle);
+
+        PharmacyService service = getPharmacyServiceForAccept(200, acceptResponse);
+        service.failedRejectsFile = FAILED_REJECTS_FILE;
+
+        assertNull(service.accept("test-correlation-id", "/Task/" + prescriptionId + "/$accept?ac=" + SYNTHETIC_ACCESS_CODE, new RuntimeConfig()));
+        service.close();
+
+        List<String> lines = Files.readAllLines(FAILED_REJECTS_FILE);
+        assertEquals(1, lines.size());
+        FailedRejectEntry entry = PharmacyService.objectMapper.readValue(lines.get(0), FailedRejectEntry.class);
+        assertEquals(prescriptionId, entry.getPrescriptionId());
+        assertEquals(secret, entry.getSecret());
+    }
+
+    @Test
+    void acceptStoresNothingForRejectRetryWhenAcceptFails() throws Exception {
+        PharmacyService service = getPharmacyServiceForAccept(409, "<OperationOutcome xmlns=\"http://hl7.org/fhir\"/>");
+        service.failedRejectsFile = FAILED_REJECTS_FILE;
+
+        assertNull(service.accept("test-correlation-id", "/Task/test-task/$accept?ac=" + SYNTHETIC_ACCESS_CODE, new RuntimeConfig()));
+        service.close();
+
+        assertTrue(Files.notExists(FAILED_REJECTS_FILE));
+    }
+
+    private static PharmacyService getPharmacyServiceForAccept(int status, String body) {
+        Response response = mock(Response.class);
+        when(response.getStatus()).thenReturn(status);
+        when(response.getHeaderString("Content-Type")).thenReturn("application/fhir+xml;charset=utf-8");
+        when(response.readEntity(InputStream.class)).thenReturn(new ByteArrayInputStream(body.getBytes(StandardCharsets.UTF_8)));
+
+        Builder builder = mock(Builder.class);
+        when(builder.header(nullable(String.class), nullable(String.class))).thenReturn(builder);
+        when(builder.post(any())).thenReturn(response);
+        WebTarget target = mock(WebTarget.class);
+        when(target.request()).thenReturn(builder);
+        Client client = mock(Client.class);
+        when(client.target(nullable(String.class))).thenReturn(target);
+
+        PharmacyService pharmacyService = new PharmacyService();
+        pharmacyService.client = client;
+        pharmacyService.appConfig = new AppConfig();
+        pharmacyService.bearerTokenService = mock(BearerTokenService.class);
+        pharmacyService.readEPrescriptionsMXBean = mock(ReadEPrescriptionsMXBeanImpl.class);
+        when(pharmacyService.bearerTokenService.getBearerToken(any())).thenReturn("BearerToken");
+        return pharmacyService;
     }
 }
