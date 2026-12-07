@@ -8,15 +8,18 @@ import de.gematik.ws.fa.vsdm.vsd.v5.UCPersoenlicheVersichertendatenXML.Versicher
 import de.gematik.ws.fa.vsdm.vsd.v5.UCPersoenlicheVersichertendatenXML.Versicherter.Person;
 import de.gematik.ws.fa.vsdm.vsd.v5.UCPersoenlicheVersichertendatenXML.Versicherter.Person.StrassenAdresse;
 import org.hl7.fhir.r4.model.Address.AddressType;
+import org.hl7.fhir.r4.model.BooleanType;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.CodeType;
 import org.hl7.fhir.r4.model.CodeableConcept;
 import org.hl7.fhir.r4.model.Coding;
 import org.hl7.fhir.r4.model.Composition;
 import org.hl7.fhir.r4.model.Coverage;
+import org.hl7.fhir.r4.model.Dosage;
 import org.hl7.fhir.r4.model.Extension;
 import org.hl7.fhir.r4.model.HumanName;
 import org.hl7.fhir.r4.model.Identifier;
+import org.hl7.fhir.r4.model.MarkdownType;
 import org.hl7.fhir.r4.model.Medication;
 import org.hl7.fhir.r4.model.MedicationRequest;
 import org.hl7.fhir.r4.model.Organization;
@@ -40,6 +43,131 @@ public class KBVFHIRUtil {
 	
 	private static final Logger log = Logger.getLogger(KBVFHIRUtil.class.getName());
 
+	/** KBV_EX_ERP_DosageFlag. Since KBV eRP 1.4 this extension is placed on the MedicationRequest, no longer on dosageInstruction. */
+	public static final String DOSAGE_FLAG_URL = "https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_DosageFlag";
+	public static final String RENDERED_DOSAGE_INSTRUCTION_URL = "http://hl7.org/fhir/5.0/StructureDefinition/extension-MedicationRequest.renderedDosageInstruction";
+	public static final String GENERATED_DOSAGE_INSTRUCTIONS_META_URL = "http://ig.fhir.de/igs/medication/StructureDefinition/GeneratedDosageInstructionsMeta";
+	/** Version of the dgMP dosage text generation algorithm, see de.fhir.medication 1.0.x */
+	public static final String DOSAGE_TEXT_ALGORITHM_VERSION = "1.0.1";
+	public static final String DOSAGE_TEXT_LANGUAGE = "de-DE";
+
+	public static final String DATA_ABSENT_REASON_URL = "http://hl7.org/fhir/StructureDefinition/data-absent-reason";
+
+	/**
+	 * KBV_PR_ERP_Medication_PZN requires at least one ingredient. If the ingredient is not known
+	 * (e.g. only PZN and trade name are available) KBV eRP 1.4 allows to mark ingredient and
+	 * strength as unknown instead of inventing values.
+	 */
+	public static void addUnknownIngredient(Medication medication) {
+		if(medication.hasIngredient()) {
+			return;
+		}
+		Medication.MedicationIngredientComponent ingredient = medication.addIngredient();
+		CodeableConcept item = new CodeableConcept();
+		item.addExtension(new Extension(DATA_ABSENT_REASON_URL, new CodeType("unknown")));
+		ingredient.setItem(item);
+		ingredient.getStrength().addExtension(new Extension(DATA_ABSENT_REASON_URL, new CodeType("unknown")));
+	}
+
+	/** Since KBV eRP 1.4 / KBV FOR 1.3 meta.versionId is mandatory (1..1) for the bundle and all of its resources. */
+	public static final String META_VERSION_ID = "1";
+
+	public static void setMetaVersionIds(Bundle bundle) {
+		bundle.getMeta().setVersionId(META_VERSION_ID);
+		for(Bundle.BundleEntryComponent entry : bundle.getEntry()) {
+			if(entry.getResource() != null) {
+				entry.getResource().getMeta().setVersionId(META_VERSION_ID);
+			}
+		}
+	}
+
+	/**
+	 * Sets a free text dosage the way KBV eRP 1.4 expects it:
+	 * the DosageFlag on the MedicationRequest, the text in exactly one dosageInstruction
+	 * and the mandatory renderedDosageInstruction/GeneratedDosageInstructionsMeta extensions
+	 * (constraint -erp-dosieranweisungFreitextGenerierterTextPflicht).
+	 * If dosageFlag is false no dosageInstruction may be present (-erp-angabeDosierungKennzeichenFalse).
+	 */
+	public static void setFreeTextDosage(MedicationRequest medicationRequest, String dosageText, boolean dosageFlag) {
+		medicationRequest.getExtension().removeIf(e -> DOSAGE_FLAG_URL.equals(e.getUrl())
+				|| RENDERED_DOSAGE_INSTRUCTION_URL.equals(e.getUrl())
+				|| GENERATED_DOSAGE_INSTRUCTIONS_META_URL.equals(e.getUrl()));
+		medicationRequest.getDosageInstruction().clear();
+
+		medicationRequest.addExtension(new Extension(DOSAGE_FLAG_URL, new BooleanType(dosageFlag)));
+		if(!dosageFlag) {
+			return;
+		}
+		medicationRequest.addDosageInstruction().setText(dosageText);
+		if(dosageText != null && !dosageText.isEmpty()) {
+			addRenderedDosageInstruction(medicationRequest, dosageText);
+		}
+	}
+
+	private static void addRenderedDosageInstruction(MedicationRequest medicationRequest, String dosageText) {
+		medicationRequest.addExtension(new Extension(RENDERED_DOSAGE_INSTRUCTION_URL, new MarkdownType(dosageText)));
+		Extension meta = new Extension(GENERATED_DOSAGE_INSTRUCTIONS_META_URL);
+		meta.addExtension(new Extension("algorithmVersion", new StringType(DOSAGE_TEXT_ALGORITHM_VERSION)));
+		meta.addExtension(new Extension("language", new CodeType(DOSAGE_TEXT_LANGUAGE)));
+		medicationRequest.addExtension(meta);
+	}
+
+	/**
+	 * Converts the dosage of bundles created for KBV eRP &lt;= 1.3 into the 1.4 structure:
+	 * moves the DosageFlag from dosageInstruction to the MedicationRequest, turns the no longer
+	 * allowed patientInstruction into the free text and adds the generated text extensions.
+	 * Structured dosages (timing/doseAndRate) are left untouched.
+	 */
+	public static void migrateDosageToV1_4(Bundle bundle) {
+		for(Bundle.BundleEntryComponent entry : bundle.getEntry()) {
+			if(entry.getResource() instanceof MedicationRequest) {
+				migrateDosageToV1_4((MedicationRequest) entry.getResource());
+			}
+		}
+	}
+
+	public static void migrateDosageToV1_4(MedicationRequest medicationRequest) {
+		Boolean dosageFlag = null;
+		Extension flagOnRequest = medicationRequest.getExtensionByUrl(DOSAGE_FLAG_URL);
+		if(flagOnRequest != null && flagOnRequest.getValue() instanceof BooleanType) {
+			dosageFlag = ((BooleanType) flagOnRequest.getValue()).getValue();
+		}
+		String text = null;
+		boolean structured = false;
+		for(Dosage dosage : medicationRequest.getDosageInstruction()) {
+			Extension flag = dosage.getExtensionByUrl(DOSAGE_FLAG_URL);
+			if(flag != null) {
+				if(dosageFlag == null && flag.getValue() instanceof BooleanType) {
+					dosageFlag = ((BooleanType) flag.getValue()).getValue();
+				}
+				dosage.getExtension().removeIf(e -> DOSAGE_FLAG_URL.equals(e.getUrl()));
+			}
+			if(dosage.hasTiming() || dosage.hasDoseAndRate()) {
+				structured = true;
+			}
+			if(text == null) {
+				text = dosage.hasText() ? dosage.getText() : dosage.getPatientInstruction();
+			}
+		}
+		if(structured) {
+			if(dosageFlag != null && flagOnRequest == null) {
+				medicationRequest.addExtension(new Extension(DOSAGE_FLAG_URL, new BooleanType(dosageFlag)));
+			}
+			return;
+		}
+		boolean hasText = text != null && !text.isEmpty();
+		if(dosageFlag == null) {
+			if(!hasText) {
+				// neither flag nor dosage, e.g. practice supply
+				medicationRequest.getDosageInstruction().clear();
+				return;
+			}
+			dosageFlag = true;
+		}
+		// a dosage text without a true flag was never allowed to be transmitted
+		setFreeTextDosage(medicationRequest, text, dosageFlag && hasText);
+	}
+
 	public static Coverage UCAllgemeineVersicherungsdatenXML2Coverage(
 		UCAllgemeineVersicherungsdatenXML versicherung,
 		String patientId,
@@ -49,8 +177,8 @@ public class KBVFHIRUtil {
 	
 	    coverage.setId(UUID.randomUUID().toString());
 	    coverage.getMeta()
-	            .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Coverage|1.2");
-	
+	            .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Coverage|1.3");
+
 	    Coding besonderePersonengruppe = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_SFHIR_KBV_PERSONENGRUPPE", String.format("%02d", versichungKennzeichen.getBesonderePersonengruppe() != null ? versichungKennzeichen.getBesonderePersonengruppe() : 0), null);
 	    Extension besonderePersonengruppeEx = new Extension("http://fhir.de/StructureDefinition/gkv/besondere-personengruppe", besonderePersonengruppe);
 	    coverage.addExtension(besonderePersonengruppeEx);
@@ -115,7 +243,7 @@ public class KBVFHIRUtil {
 	
 	    patient.setId(UUID.randomUUID().toString());
 	    patient.getMeta()
-	            .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Patient|1.2");
+	            .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Patient|1.3");
 	
 	    Identifier identifier = patient.addIdentifier();
 	
@@ -264,7 +392,8 @@ public class KBVFHIRUtil {
 	    // and packaged for transmission.
 	    bundle.getMeta()
 	            .setLastUpdated(new Date())
-	            .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Bundle|1.3");
+	            .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Bundle|1.4");
+	    setMetaVersionIds(bundle);
 	
 	    bundle.setTimestamp(new Date());
 	    return bundle;
@@ -288,7 +417,7 @@ public class KBVFHIRUtil {
 	    composition.setId(UUID.randomUUID().toString());
 	
 	    composition.getMeta().addProfile(
-	            "https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Composition|1.3");
+	            "https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Composition|1.4");
 	
 	    Coding valueCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_SFHIR_KBV_STATUSKENNZEICHEN", asvAusuebungRoleId != null ? "01" : "00", null); //todo add 04 Entlassmanagement, 07 TSS Kennzeichen, 10 nur Ersatzverordnungskennzeichen, 11 ASV+Ersatzverordnung, 14 Entlass+Ersatz, 17 TSS+Ersatz
 	    Extension legalBasis = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_FOR_Legal_basis", valueCoding);

@@ -38,6 +38,7 @@ import org.hl7.fhir.r4.model.StringType;
 
 import ca.uhn.fhir.model.api.TemporalPrecisionEnum;
 import health.ere.ps.model.muster16.MedicationString;
+import health.ere.ps.service.kbv.KBVFHIRUtil;
 import health.ere.ps.model.muster16.Muster16PrescriptionForm;
 
 public class PrescriptionBundlesBuilder implements IBundlesBuilder {
@@ -154,7 +155,8 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
         // and packaged for transmission.
         bundle.getMeta()
                 .setLastUpdated(new Date())
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Bundle|1.3");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Bundle|1.4");
+        KBVFHIRUtil.setMetaVersionIds(bundle);
 
         bundle.setTimestamp(new Date());
 
@@ -178,7 +180,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
 
         patient.setId(UUID.randomUUID().toString());
         patient.getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Patient|1.2");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Patient|1.3");
 
         Identifier identifier = patient.addIdentifier();
 
@@ -243,7 +245,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
 
         practitioner.setId(UUID.randomUUID().toString())
                 .getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Practitioner|1.2");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Practitioner|1.3");
 
         Identifier identifier = practitioner.addIdentifier();
         CodeableConcept identifierCodeableConcept = identifier.getType();
@@ -307,7 +309,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
         Organization organization = new Organization();
 
         organization.setId(UUID.randomUUID().toString()).getMeta().addProfile(
-                "https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Organization|1.2");
+                "https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Organization|1.3");
 
 
         Identifier identifier = organization.addIdentifier();
@@ -361,7 +363,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
 
         coverage.setId(UUID.randomUUID().toString());
         coverage.getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Coverage|1.2");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_FOR_Coverage|1.3");
 
         Coding besonderePersonengruppe = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_SFHIR_KBV_PERSONENGRUPPE", "00", null);
         Extension besonderePersonengruppeEx = new Extension("http://fhir.de/StructureDefinition/gkv/besondere-personengruppe", besonderePersonengruppe);
@@ -410,7 +412,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
 
         medication.setId(UUID.randomUUID().toString())
                 .getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_PZN|1.3");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Medication_PZN|1.4");
         Coding medicationType = new Coding("http://snomed.info/sct", "763158003", "Medicinal product (product)");
         medicationType.setVersion("http://snomed.info/sct/11000274103/version/20240515");
         CodeableConcept codeableConcept = new CodeableConcept(medicationType);
@@ -434,6 +436,9 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
         Coding formCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_SFHIR_KBV_DARREICHUNGSFORM", "FLE", "");
         medication.setForm(new CodeableConcept().addCoding(formCoding));
 
+        // ingredient is mandatory for PZN prescriptions but not known here
+        KBVFHIRUtil.addUnknownIngredient(medication);
+
         return medication;
     }
 
@@ -443,7 +448,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
         medicationRequest.setId(UUID.randomUUID().toString());
 
         medicationRequest.getMeta()
-                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Prescription|1.3");
+                .addProfile("https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Prescription|1.4");
 
         Coding valueCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_FOR_StatusCoPayment",
                 muster16PrescriptionForm.getWithPayment() ? "0" : "1", null);
@@ -453,7 +458,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
         Extension emergencyServicesFee = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_EmergencyServicesFee", new BooleanType(false));
         medicationRequest.addExtension(emergencyServicesFee);
 
-        Extension bvg = new Extension("hhttps://fhir.kbv.de/StructureDefinition/KBV_EX_FOR_SER", new BooleanType(false));
+        Extension bvg = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_FOR_SER", new BooleanType(false));
         medicationRequest.addExtension(bvg);
 
         Extension multiplePrescription = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_Multiple_Prescription");
@@ -487,9 +492,8 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
         if (muster16PrescriptionForm.getPrescriptionList().size() > 0) {
             MedicationString prescription = muster16PrescriptionForm.getPrescriptionList().get(0);
 
-            medicationRequest.addDosageInstruction().setText(prescription.getDosage()).addExtension().setUrl(
-                    "https://fhir.kbv.de/StructureDefinition/KBV_EX_ERP_DosageFlag"
-            ).setValue(new BooleanType(true));
+            String dosage = prescription.getDosage();
+            KBVFHIRUtil.setFreeTextDosage(medicationRequest, dosage, dosage != null && !dosage.isBlank());
         }
 
         MedicationRequest.MedicationRequestDispenseRequestComponent dispenseRequest = new MedicationRequestDispenseRequestComponent();
@@ -513,7 +517,7 @@ public class PrescriptionBundlesBuilder implements IBundlesBuilder {
         composition.setId(UUID.randomUUID().toString());
 
         composition.getMeta().addProfile(
-                "https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Composition|1.3");
+                "https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Composition|1.4");
 
         Coding valueCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_SFHIR_KBV_STATUSKENNZEICHEN", "04", null);
         Extension legalBasis = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_FOR_Legal_basis", valueCoding);

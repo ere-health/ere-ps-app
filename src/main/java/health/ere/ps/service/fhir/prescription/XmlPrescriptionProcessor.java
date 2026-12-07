@@ -2,6 +2,7 @@ package health.ere.ps.service.fhir.prescription;
 
 import ca.uhn.fhir.context.FhirContext;
 import health.ere.ps.service.fhir.FHIRService;
+import health.ere.ps.service.kbv.KBVFHIRUtil;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.CodeableConcept;
@@ -30,7 +31,7 @@ public abstract class XmlPrescriptionProcessor {
     protected abstract void adjustTypeEntries(Bundle bundle, Practitioner practitioner, Patient patient);
 
     public Bundle createFixedBundleFromString(String bundleXml) {
-        bundleXml = bundleXml.replaceAll("\\|1.0.1", "|1.3");
+        bundleXml = bundleXml.replaceAll("\\|1.0.1", "|1.4");
 
         Bundle bundle = fhirContext.newXmlParser().parseResource(Bundle.class, bundleXml);
         fixFullUrls(bundle);
@@ -75,6 +76,10 @@ public abstract class XmlPrescriptionProcessor {
         // Next issue WARNING - Bundle.entry[6].resource.ofType(Coverage).beneficiary - URN reference ist nicht lokal innerhalb des Bundles contained urn:uuid:91c0f8d8-8af1-467f-8d09-0c8a406b0127
         Coverage coverage = getTypeFromBundle(Coverage.class, bundle);
         coverage.getBeneficiary().setReference("Patient/" + patient.getIdElement().getIdPart());
+
+        // KBV eRP 1.4: DosageFlag belongs to the MedicationRequest, free text needs the generated text extensions, meta.versionId is mandatory
+        KBVFHIRUtil.migrateDosageToV1_4(bundle);
+        KBVFHIRUtil.setMetaVersionIds(bundle);
 
         // addComposition(bundle);
         return bundle;
@@ -155,7 +160,7 @@ public abstract class XmlPrescriptionProcessor {
         composition.setId(UUID.randomUUID().toString());
 
         composition.getMeta().addProfile(
-            "https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Composition|1.3");
+            "https://fhir.kbv.de/StructureDefinition/KBV_PR_ERP_Composition|1.4");
 
         Coding valueCoding = new Coding("https://fhir.kbv.de/CodeSystem/KBV_CS_SFHIR_KBV_STATUSKENNZEICHEN", "04", null);
         Extension legalBasis = new Extension("https://fhir.kbv.de/StructureDefinition/KBV_EX_FOR_Legal_basis", valueCoding);

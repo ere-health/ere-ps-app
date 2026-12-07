@@ -24,7 +24,12 @@ public class ClasspathResolverURIAdapter implements ResourceResolver {
     public Resource getResource(URI uri) throws IOException {
         log.info("Search resource for Apache FOP: " + uri.toString());
         if (uri.getScheme().equals("classpath")) {
-            URL url = getClass().getClassLoader().getResource(uri.getSchemeSpecificPart());
+            // ClassLoader#getResource expects a name without leading slash
+            String name = uri.getSchemeSpecificPart().replaceFirst("^/+", "");
+            URL url = getClass().getClassLoader().getResource(name);
+            if (url == null) {
+                throw new IOException("Resource not found on classpath: " + uri);
+            }
             return new Resource(url.openStream());
         } else {
             return wrapped.getResource(uri);
