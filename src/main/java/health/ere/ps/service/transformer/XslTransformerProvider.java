@@ -31,7 +31,7 @@ public class XslTransformerProvider implements XmlTransformerProvider {
         factory.setAttribute(ACCESS_EXTERNAL_DTD, "");
         factory.setAttribute(ACCESS_EXTERNAL_STYLESHEET, "");
         factory.setErrorListener(new ErrorListener() {
-            
+
             private static final String MSG = "Error in XSLT:";
 
             @Override

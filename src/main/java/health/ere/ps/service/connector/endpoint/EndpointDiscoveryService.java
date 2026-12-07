@@ -1,24 +1,24 @@
 package health.ere.ps.service.connector.endpoint;
 
-import java.io.IOException;
-import java.io.InputStream;
-import java.util.Base64;
-import java.util.Optional;
-import java.util.logging.Level;
-import java.util.logging.Logger;
-
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
-
+import de.health.service.config.api.IUserConfigurations;
+import de.health.service.config.api.UserRuntimeConfig;
+import health.ere.ps.config.AppConfig;
+import health.ere.ps.service.common.security.SecretsManagerService;
+import lombok.Getter;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 import org.w3c.dom.Document;
 import org.w3c.dom.Node;
 import org.w3c.dom.NodeList;
 import org.xml.sax.SAXException;
 
-import health.ere.ps.config.AppConfig;
-import health.ere.ps.config.UserConfig;
-import health.ere.ps.service.common.security.SecretsManagerService;
+import javax.xml.parsers.DocumentBuilderFactory;
+import javax.xml.parsers.ParserConfigurationException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.util.Base64;
+import java.util.Optional;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
 import jakarta.ws.rs.ProcessingException;
@@ -29,6 +29,7 @@ import jakarta.ws.rs.client.Invocation.Builder;
 /**
  * This service automatically discovers the endpoints that are available at the connector.
  */
+@Getter
 @ApplicationScoped
 public class EndpointDiscoveryService {
     private static final Logger log = Logger.getLogger(EndpointDiscoveryService.class.getName());
@@ -49,7 +50,7 @@ public class EndpointDiscoveryService {
     @Inject
     AppConfig appConfig;
     @Inject
-    UserConfig userConfig;
+    UserRuntimeConfig userConfig;
     @Inject
     SecretsManagerService secretsManagerService;
 
@@ -60,18 +61,15 @@ public class EndpointDiscoveryService {
     private String eventServiceEndpointAddress;
     private String cardServiceEndpointAddress;
 
+    private boolean initialized;
+
     public EndpointDiscoveryService() {
 
     }
 
-    public EndpointDiscoveryService(UserConfig userConfig, SecretsManagerService secretsManagerService) {
+    public EndpointDiscoveryService(UserRuntimeConfig userConfig, SecretsManagerService secretsManagerService) {
         this.userConfig = userConfig;
         this.secretsManagerService = secretsManagerService;
-    }
-
-
-    public void obtainConfiguration() throws IOException, ParserConfigurationException {
-        obtainConfiguration(false);
     }
 
     public void obtainConfiguration(boolean throwEndpointException) throws IOException, ParserConfigurationException {
@@ -92,20 +90,21 @@ public class EndpointDiscoveryService {
                 .path("/connector.sds")
                 .request();
 
-        String basicAuthUsername = userConfig.getConfigurations().getBasicAuthUsername();
-        String basicAuthPassword = userConfig.getConfigurations().getBasicAuthPassword();
+        IUserConfigurations userConfigurations = userConfig.getUserConfigurations();
+        String basicAuthUsername = userConfigurations.getBasicAuthUsername();
+        String basicAuthPassword = userConfigurations.getBasicAuthPassword();
         if(basicAuthUsername != null && !basicAuthUsername.equals("")) {
-            builder.header("Authorization", "Basic "+Base64.getEncoder().encodeToString((basicAuthUsername+":"+basicAuthPassword).getBytes()));
+            String creds = basicAuthUsername + ":" + basicAuthPassword;
+            builder.header("Authorization", "Basic " + Base64.getEncoder().encodeToString(creds.getBytes()));
         }
-        Invocation invocation = builder
-                .buildGet();
+        Invocation invocation = builder.buildGet();
 
         try (InputStream inputStream = invocation.invoke(InputStream.class)) {
             Document document = DocumentBuilderFactory.newDefaultInstance()
                     .newDocumentBuilder()
                     .parse(inputStream);
 
-            extractAndSetConnectorVersion(document);
+            extractAndSetConnectorVersion(document, throwEndpointException);
 
             Node serviceInformationNode = getNodeWithTag(document.getDocumentElement(), "ServiceInformation");
 
@@ -146,9 +145,11 @@ public class EndpointDiscoveryService {
                     }
                     case "SignatureService": {
                         signatureServiceEndpointAddress = getEndpoint(node, "PTV4+".equals(userConfig.getConnectorVersion()) ? "7.5" : null);
+                        break;
                     }
                     case "VSDService": {
                     	vsdServiceEndpointAddress = getEndpoint(node);
+                        break;
                     }
                 }
             }
@@ -161,6 +162,7 @@ public class EndpointDiscoveryService {
             }
         }
 
+        // TODO refactor
         if (authSignatureServiceEndpointAddress == null && fallbackAuthSignatureServiceEndpointAddress != null) {
             authSignatureServiceEndpointAddress = fallbackAuthSignatureServiceEndpointAddress.orElseThrow();
         }
@@ -179,9 +181,11 @@ public class EndpointDiscoveryService {
         if (vsdServiceEndpointAddress == null && fallbackVSDServiceEndpointAddress != null) {
         	vsdServiceEndpointAddress = fallbackVSDServiceEndpointAddress.orElseThrow();
         }
+
+        initialized = true;
     }
 
-    private void extractAndSetConnectorVersion(Document document) {
+    private void extractAndSetConnectorVersion(Document document, boolean throwEndpointException) {
         try {
             //Staging/probably prod as well
             Node productTypeNode = getNodeWithTag(getNodeWithTag(getNodeWithTag(document.getDocumentElement(),
@@ -200,44 +204,28 @@ public class EndpointDiscoveryService {
             } else if (productName.contains("PTV")) {
                 versionContainingText = productName;
             } else {
-                //log.warning("Could not find the version of the connector to use from connector.sds, " +
-                //        "using the one from the configuration:" + userConfig.getConnectorVersion());
+                if (!throwEndpointException) {
+                    log.warning("Could not find the version of the connector to use from connector.sds, " +
+                        "using the one from the configuration:" + userConfig.getConnectorVersion());
+                }
             }
 
             if (versionContainingText.contains("PTV4+") || versionContainingText.contains("PTV4Plus")) {
                 log.info("Connector version PTV4+ found in connector.sds");
-                userConfig.getConfigurations().setVersion("PTV4+");
+                userConfig.getUserConfigurations().setVersion("PTV4+");
             } else if (versionContainingText.contains("PTV4")) {
                 log.info("Connector version PTV4 found in connector.sds");
-                userConfig.getConfigurations().setVersion("PTV4");
+                userConfig.getUserConfigurations().setVersion("PTV4");
             } else {
-                //log.warning("Could not determine the version of the connector to use from connector.sds, " +
-                //        "using the one from the configuration:" + userConfig.getConnectorVersion());
+                if (!throwEndpointException) {
+                    log.warning("Could not determine the version of the connector to use from connector.sds, " +
+                        "using the one from the configuration:" + userConfig.getConnectorVersion());
+                }
             }
         } catch (Exception e) {
             // log.warning("Could not determine the version of the connector to use from connector.sds, " +
             //        "using the one from the configuration:" + userConfig.getConnectorVersion());
         }
-    }
-
-    public String getAuthSignatureServiceEndpointAddress() {
-        return authSignatureServiceEndpointAddress;
-    }
-
-    public String getCardServiceEndpointAddress() {
-        return cardServiceEndpointAddress;
-    }
-
-    public String getSignatureServiceEndpointAddress() {
-        return signatureServiceEndpointAddress;
-    }
-
-    public String getCertificateServiceEndpointAddress() {
-        return certificateServiceEndpointAddress;
-    }
-
-    public String getEventServiceEndpointAddress() {
-        return eventServiceEndpointAddress;
     }
 
     private String getEndpoint(Node serviceNode) {

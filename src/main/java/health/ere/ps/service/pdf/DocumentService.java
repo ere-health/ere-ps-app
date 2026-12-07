@@ -66,7 +66,7 @@ import static org.apache.xmlgraphics.util.MimeConstants.MIME_PDF;
 public class DocumentService {
 
     private static final Logger log = Logger.getLogger(DocumentService.class.getName());
-    
+
     private static final int MAX_NUMBER_OF_MEDICINES_PER_PRESCRIPTIONS = 9;
     private static final FhirContext fhirContext = FHIRService.getFhirContext();
 
@@ -271,7 +271,7 @@ public class DocumentService {
         // FileOutputStreams).
         ByteArrayOutputStream out = new ByteArrayOutputStream();
 
-        // Step 2: Construct fop with desired output format
+        // Step 2: Construct fop with the desired output format
         Fop fop = fopFactory.newFop(MIME_PDF, out);
 
         Transformer transformer = xmlTransformerProvider.getTransformer("/fop/ERezeptTemplate.xsl");

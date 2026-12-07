@@ -9,6 +9,7 @@ import jakarta.ws.rs.Path;
 import jakarta.ws.rs.core.Response;
 import org.hl7.fhir.r4.model.Bundle;
 
+import health.ere.ps.service.fhir.prescription.XmlPrescriptionProcessor;
 import java.util.Arrays;
 
 @Path("xmlPrescription")

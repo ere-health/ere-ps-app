@@ -123,10 +123,10 @@ public class Websocket {
     PrescriptionService prescriptionService;
 
     @ConfigProperty(name = "ere.websocket.remove-signature-from-message", defaultValue = "true")
-    boolean removeSignatureFromMessage = true;
+    boolean removeSignatureFromMessage;
 
     @ConfigProperty(name = "ere.websocket.erezeptdocuments.reply-to-all", defaultValue = "false")
-    boolean erezeptdocumentsReplyToAll = false;
+    boolean erezeptdocumentsReplyToAll;
 
     static JsonbConfig customConfig = new JsonbConfig()
             .setProperty(JsonbConfig.FORMATTING, true)
@@ -143,11 +143,11 @@ public class Websocket {
     @OnOpen
     public void onOpen(Session session) {
         sessions.add(session);
-        ereLog.info("Websocket opened");
+        ereLog.debug("Websocket opened");
     }
 
     void sendAllKBVExamples(String folder, Session senderSession) {
-        if(folder.equals("../src/test/resources/kbv-zip")) {
+        if(folder.equals("src/test/resources/kbv-zip")) {
             try {
                 Bundle bundle = fhirContext.newXmlParser().parseResource(Bundle.class, getXmlString(folder + "/PF01.xml"));
                 bundle.setId(UUID.randomUUID().toString());
@@ -212,16 +212,14 @@ public class Websocket {
     @OnClose
     public void onClose(Session session) {
         sessions.remove(session);
-        ereLog.info("Websocket closed");
+        ereLog.debug("Websocket closed");
     }
 
     @OnError
     public void onError(Session session, Throwable throwable) {
         sessions.remove(session);
 
-        throwable.printStackTrace();
-
-        ereLog.info("Websocket error: " + throwable);
+        ereLog.warn("Websocket error ", throwable);
     }
 
     @OnMessage
@@ -249,7 +247,7 @@ public class Websocket {
                     });
             } else if ("XMLBundle".equals(object.getString("type"))) {
                 Bundle[] bundles = prescriptionService.parseFromString(object.getString("payload"));
-                if(appConfig.getXmlBundleDirectProcess()) {
+                if(appConfig.isXmlBundleDirectProcess()) {
                     SignAndUploadBundlesEvent event = new SignAndUploadBundlesEvent(bundles, object, senderSession, messageId);
                     signAndUploadBundlesEvent.fireAsync(event);   
                 }
@@ -310,7 +308,7 @@ public class Websocket {
             } else if ("Publish".equals(object.getString("type"))) {
                 sendMessage(object.getString("payload"), "Unable to publish event");
             } else if ("AllKBVExamples".equals(object.getString("type"))) {
-                sendAllKBVExamples(object.getString("folder", "../src/test/resources/examples-kbv-fhir-erp-v1-0-2"), senderSession);
+                sendAllKBVExamples(object.getString("folder", "src/test/resources/examples-kbv-fhir-erp-v1-0-2"), senderSession);
             } else if ("SimulateException".equals(object.getString("type"))) {
                 onException(simulateException(object));
             } else {

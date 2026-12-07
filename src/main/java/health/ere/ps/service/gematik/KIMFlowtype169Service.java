@@ -13,6 +13,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Event;
 import jakarta.enterprise.event.ObservesAsync;
 import jakarta.inject.Inject;
+import org.hl7.fhir.r4.model.Bundle;
 import jakarta.mail.Authenticator;
 import jakarta.mail.Message;
 import jakarta.mail.Multipart;
@@ -23,8 +24,6 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeBodyPart;
 import jakarta.mail.internet.MimeMessage;
 import jakarta.mail.internet.MimeMultipart;
-import org.hl7.fhir.r4.model.Bundle;
-
 import javax.naming.Context;
 import javax.naming.NamingEnumeration;
 import javax.naming.SizeLimitExceededException;
@@ -34,6 +33,7 @@ import javax.naming.directory.SearchControls;
 import javax.naming.directory.SearchResult;
 import javax.naming.ldap.InitialLdapContext;
 import javax.naming.ldap.LdapContext;
+import javax.net.ssl.SSLContext;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
@@ -155,8 +155,9 @@ public class KIMFlowtype169Service {
             env.put(Context.PROVIDER_URL, "ldaps://" + runtimeConfig.getConnectorAddress() + ":636/");
             env.put(Context.SECURITY_AUTHENTICATION, "none");
 
-            if (secretsManagerService != null && runtimeConfig != null && runtimeConfig.getConfigurations() != null) {
-                SSLSocketFactory.delegate = secretsManagerService.createSSLContext(runtimeConfig.getConfigurations()).getSocketFactory();
+            if (secretsManagerService != null && runtimeConfig != null && runtimeConfig.getUserConfigurations() != null) {
+                SSLContext sslContext = secretsManagerService.createSSLContext(runtimeConfig.getUserConfigurations());
+                SSLSocketFactory.delegate = sslContext.getSocketFactory();
             }
 
             env.put("java.naming.ldap.factory.socket", "health.ere.ps.service.common.security.SSLSocketFactory");

@@ -39,6 +39,8 @@ import health.ere.ps.model.gematik.BundleWithAccessCodeOrThrowable;
 import health.ere.ps.service.connector.cards.ConnectorCardsService;
 import health.ere.ps.service.connector.provider.MultiConnectorServicesProvider;
 import health.ere.ps.service.fhir.FHIRService;
+import health.ere.ps.service.gematik.popp.PoppClient;
+import health.ere.ps.service.idp.BearerTokenService;
 import health.ere.ps.vau.VAUEngine;
 import health.ere.ps.websocket.ExceptionWithReplyToException;
 import jakarta.annotation.PostConstruct;
@@ -53,9 +55,12 @@ import jakarta.ws.rs.client.ClientBuilder;
 import jakarta.ws.rs.client.ClientRequestFilter;
 import jakarta.ws.rs.client.ClientResponseFilter;
 import jakarta.ws.rs.client.Entity;
+import jakarta.ws.rs.client.Invocation;
 import jakarta.ws.rs.core.MultivaluedMap;
 import jakarta.ws.rs.core.Response;
 import jakarta.xml.ws.Holder;
+import lombok.Getter;
+import lombok.Setter;
 import oasis.names.tc.dss._1_0.core.schema.Base64Data;
 import org.apache.xml.security.c14n.CanonicalizationException;
 import org.apache.xml.security.c14n.Canonicalizer;
@@ -85,8 +90,8 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.List;
 import java.util.UUID;
@@ -100,7 +105,7 @@ import static java.nio.charset.StandardCharsets.ISO_8859_1;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 @ApplicationScoped
-public class ERezeptWorkflowService extends BearerTokenManageService {
+public class ERezeptWorkflowService {
 
     private static final Logger log = Logger.getLogger(ERezeptWorkflowService.class.getName());
 
@@ -119,7 +124,8 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
     AppConfig appConfig;
     @Inject
     UserConfig userConfig;
-
+    @Inject
+    PoppClient poppClient;
     @Inject
     MultiConnectorServicesProvider connectorServicesProvider;
     @Inject
@@ -137,16 +143,15 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
     @Inject
     Event<GetCardsResponseEvent> getCardsResponseEvent;
 
-    Client client;
+    @Inject
+    @Setter
+    BearerTokenService bearerTokenService;
+
+    @Getter
+    @Setter
     private String userIdForComfortSignature;
 
-    public String getUserIdForComfortSignature() {
-        return this.userIdForComfortSignature;
-    }
-
-    public void setUserIdForComfortSignature(String userIdForComfortSignature) {
-        this.userIdForComfortSignature = userIdForComfortSignature;
-    }
+    Client client;
 
     /**
      * Extracts the access code from a task
@@ -167,6 +172,14 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         return initClientWithVAU(appConfig, null);
     }
 
+    public String getBearerToken(RuntimeConfig runtimeConfig) {
+        return bearerTokenService.getBearerToken(runtimeConfig);
+    }
+
+    public void addBearerToken(RuntimeConfig config, String bearerTokens) {
+        bearerTokenService.addBearerToken(config, bearerTokens);
+    }
+
     static Client initClientWithVAU(AppConfig appConfig, Event<Exception> exceptionEvent) {
         ClientBuilder clientBuilder = ClientBuilder.newBuilder();
         clientBuilder.hostnameVerifier((hostname, session) -> true);
@@ -185,7 +198,7 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         clientBuilder.register((ClientResponseFilter) (req, resp) -> {
             StringBuilder sb = new StringBuilder();
             sb.append("<--- ").append(resp.getStatus()).append(" ").append(req.getUri()).append("\n");
-            MultivaluedMap<String,String> h = resp.getHeaders();
+            MultivaluedMap<String, String> h = resp.getHeaders();
             for (var e : h.entrySet()) {
                 sb.append(e.getKey()).append(": ").append(String.join(",", e.getValue())).append("\n");
             }
@@ -195,7 +208,7 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
             resp.setEntityStream(new ByteArrayInputStream(body));
             log.fine(sb.toString());
         });
-        if (appConfig.vauEnabled()) {
+        if (appConfig.isEnableVau()) {
             try {
                 ((ResteasyClientBuilderImpl) clientBuilder).httpEngine(new VAUEngine(appConfig.getPrescriptionServiceURL()));
             } catch (Exception ex) {
@@ -213,12 +226,6 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
      */
     public void onSignAndUploadBundlesEvent(@ObservesAsync SignAndUploadBundlesEvent signAndUploadBundlesEvent) {
         try {
-            requestNewAccessTokenIfNecessary(
-                signAndUploadBundlesEvent.getRuntimeConfig(),
-                signAndUploadBundlesEvent.getReplyTo(),
-                signAndUploadBundlesEvent.getId()
-            );
-
             List<List<Bundle>> listOfListOfBundles = signAndUploadBundlesEvent.listOfListOfBundles;
             log.info(String.format("Received %d bundles to sign ", listOfListOfBundles.size()));
             log.fine("Contents of list of bundles to sign are as follows:");
@@ -228,7 +235,8 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
             });
 
             List<List<BundleWithAccessCodeOrThrowable>> bundleWithAccessCodeOrThrowable = new ArrayList<>();
-            List<Bundle> bundles = signAndUploadBundlesEvent.listOfListOfBundles.stream().flatMap(Collection::stream).collect(Collectors.toList());
+            List<Bundle> bundles = signAndUploadBundlesEvent.listOfListOfBundles.stream()
+                .flatMap(Collection::stream).collect(Collectors.toList());
             if (bundles.isEmpty()) {
                 log.warning("No bundles to sign. Returning.");
                 exceptionEvent.fireAsync(new ArrayIndexOutOfBoundsException("No bundles to sign. Returning. Please see https://github.com/ere-health/ere-ps-app/blob/main/src/test/resources/websocket-messages/SignAndUploadBundles.json for an example message"));
@@ -236,26 +244,27 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
             }
             log.info(String.format("Getting access codes for %d bundles.", bundles.size()));
 
-            List<BundleWithAccessCodeOrThrowable> unflatten = createMultipleERezeptsOnPrescriptionServer(
-                bundles,
-                signAndUploadBundlesEvent.getFlowtype(),
-                signAndUploadBundlesEvent.getRuntimeConfig(),
-                signAndUploadBundlesEvent.getReplyTo(),
-                signAndUploadBundlesEvent.getId()
-            );
+            List<BundleWithAccessCodeOrThrowable> unflatten = createMultipleERezeptsOnPrescriptionServer(bundles, signAndUploadBundlesEvent.getFlowtype(), signAndUploadBundlesEvent.getRuntimeConfig(), signAndUploadBundlesEvent.getReplyTo(), signAndUploadBundlesEvent.getId());
             Iterator<BundleWithAccessCodeOrThrowable> it = unflatten.iterator();
             // unflatten bundles again
-            for (List<Bundle> listOfListOfBundle : listOfListOfBundles) {
+            for (int i = 0; i < listOfListOfBundles.size(); i++) {
                 List<BundleWithAccessCodeOrThrowable> unflattenBundles = new ArrayList<>();
-                for (int j = 0; j < listOfListOfBundle.size(); j++) {
-                    BundleWithAccessCodeOrThrowable next = it.next();
-                    unflattenBundles.add(next);
+                for (int j = 0; j < listOfListOfBundles.get(i).size(); j++) {
+                    unflattenBundles.add(it.next());
                 }
                 bundleWithAccessCodeOrThrowable.add(unflattenBundles);
             }
 
-            log.info(String.format("Firing event to create prescription receipts for %d bundles.", bundleWithAccessCodeOrThrowable.size()));
-            BundlesWithAccessCodeEvent bundleWithAccessCode = new BundlesWithAccessCodeEvent(bundleWithAccessCodeOrThrowable, signAndUploadBundlesEvent.getReplyTo(), signAndUploadBundlesEvent.getId());
+            log.info(
+                String.format(
+                    "Firing event to create prescription receipts for %d bundles.", bundleWithAccessCodeOrThrowable.size()
+                )
+            );
+            BundlesWithAccessCodeEvent bundleWithAccessCode = new BundlesWithAccessCodeEvent(
+                bundleWithAccessCodeOrThrowable,
+                signAndUploadBundlesEvent.getReplyTo(),
+                signAndUploadBundlesEvent.getId()
+            );
             if ("169".equals(signAndUploadBundlesEvent.getFlowtype())) {
                 bundleWithAccessCode.setFlowtype(signAndUploadBundlesEvent.getFlowtype());
                 bundleWithAccessCode.setToKimAddress(signAndUploadBundlesEvent.getToKimAddress());
@@ -267,6 +276,18 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
             log.warning("Exception during onSignAndUploadBundlesEvent");
             exceptionEvent.fireAsync(ex);
         }
+    }
+
+
+    public List<BundleWithAccessCodeOrThrowable> createMultipleERezeptsOnPrescriptionServer(List<Bundle> bundles) {
+        return createMultipleERezeptsOnPrescriptionServer(bundles, null, null, null);
+    }
+
+    public List<BundleWithAccessCodeOrThrowable> createMultipleERezeptsOnPrescriptionServer(
+        List<Bundle> bundles,
+        RuntimeConfig runtimeConfig
+    ) {
+        return createMultipleERezeptsOnPrescriptionServer(bundles, runtimeConfig, null, null);
     }
 
     /**
@@ -397,6 +418,10 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         }
     }
 
+    public BundleWithAccessCodeOrThrowable createERezeptOnPrescriptionServer(Bundle bundle) throws ERezeptWorkflowException {
+        return createERezeptOnPrescriptionServer(bundle, null, null, null);
+    }
+
     /**
      * A typical muster 16 form can contain up to 3 e prescriptions This function
      * has to be called multiple times
@@ -410,9 +435,7 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         Session replyTo,
         String replyToMessageId
     ) throws ERezeptWorkflowException {
-        requestNewAccessTokenIfNecessary(runtimeConfig, replyTo, replyToMessageId);
-
-        log.fine("Bearer Token: " + bearerToken.get(runtimeConfig));
+        log.fine(() -> "Bearer Token: " + bearerTokenService.getBearerToken(runtimeConfig, replyTo, replyToMessageId));
 
         // Example: src/test/resources/gematik/Task-4711.xml
         Task task = createERezeptTask(true, runtimeConfig, "160");
@@ -438,6 +461,22 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         return bundleWithAccessCode;
     }
 
+    public void updateERezeptTask(Task task, String accessCode, byte[] signedBytes) {
+        updateERezeptTask(task.getIdElement().getIdPart(), accessCode, signedBytes, null);
+    }
+
+    public void updateERezeptTask(Task task, String accessCode, byte[] signedBytes, RuntimeConfig runtimeConfig) {
+        updateERezeptTask(task.getIdElement().getIdPart(), accessCode, signedBytes, runtimeConfig);
+    }
+
+    public void updateERezeptTask(String taskId, String accessCode, byte[] signedBytes, RuntimeConfig runtimeConfig) {
+        updateERezeptTask(taskId, accessCode, signedBytes, true, runtimeConfig);
+    }
+
+    public void updateERezeptTask(String taskId, String accessCode, byte[] signedBytes, boolean firstTry, RuntimeConfig runtimeConfig) {
+        updateERezeptTask(taskId, accessCode, signedBytes, firstTry, runtimeConfig, null, null);
+    }
+
     /**
      * This function adds the E-Rezept to the previously created task.
      */
@@ -450,7 +489,6 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         Session replyTo,
         String replyToMessageId
     ) {
-        requestNewAccessTokenIfNecessary(runtimeConfig, replyTo, replyToMessageId);
         Parameters parameters = new Parameters();
         ParametersParameterComponent ePrescriptionParameter = new ParametersParameterComponent();
         ePrescriptionParameter.setName("ePrescription");
@@ -466,10 +504,10 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
             .path("/$activate")
             .request()
             .header("User-Agent", appConfig.getUserAgent())
-            .header("Authorization", "Bearer " + bearerToken.get(runtimeConfig))
+            .header("Authorization", "Bearer " + bearerTokenService.getBearerToken(runtimeConfig, replyTo, replyToMessageId))
             .header("X-AccessCode", accessCode)
-            .post(Entity.entity(entity, "application/fhir+xml; charset=utf-8"))) {
-
+            .post(Entity.entity(entity, "application/fhir+xml; charset=utf-8"))
+        ) {
             String taskString = new String(response.readEntity(InputStream.class).readAllBytes(), ISO_8859_1);
             log.fine("Response when trying to activate the task: " + taskString);
 
@@ -531,7 +569,19 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
     }
 
     public SignResponse signBundleWithIdentifiers(Bundle bundle) throws ERezeptWorkflowException {
-        return signBundleWithIdentifiers(bundle, false, null, null, null);
+        return signBundleWithIdentifiers(bundle, null, null, null);
+    }
+
+    public SignResponse signBundleWithIdentifiers(Bundle bundle, RuntimeConfig runtimeConfig, Session replyTo, String replyToMessageId) throws ERezeptWorkflowException {
+        return signBundleWithIdentifiers(bundle, false, runtimeConfig, replyTo, replyToMessageId);
+    }
+
+    public SignResponse signBundleWithIdentifiers(Bundle bundle, boolean wait10secondsAfterJobNumber) throws ERezeptWorkflowException {
+        return signBundleWithIdentifiers(bundle, wait10secondsAfterJobNumber, null);
+    }
+
+    public SignResponse signBundleWithIdentifiers(Bundle bundle, boolean wait10secondsAfterJobNumber, RuntimeConfig runtimeConfig) throws ERezeptWorkflowException {
+        return signBundleWithIdentifiers(bundle, wait10secondsAfterJobNumber, runtimeConfig, null, null);
     }
 
     public SignResponse signBundleWithIdentifiers(
@@ -554,6 +604,22 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         } catch (Exception e) {
             throw new ERezeptWorkflowException("Could not get signResponse", e);
         }
+    }
+
+    public List<SignResponse> signBundleWithIdentifiers(List<Bundle> bundles, boolean wait10secondsAfterJobNumber)
+        throws ERezeptWorkflowException {
+        return signBundleWithIdentifiers(bundles, wait10secondsAfterJobNumber, null);
+    }
+
+    public List<SignResponse> signBundleWithIdentifiers(List<Bundle> bundles, boolean wait10secondsAfterJobNumber, RuntimeConfig runtimeConfig)
+        throws ERezeptWorkflowException {
+        return signBundleWithIdentifiers(bundles, wait10secondsAfterJobNumber, runtimeConfig, null, null);
+    }
+
+
+    public List<SignResponse> signBundleWithIdentifiers(List<Bundle> bundles, boolean wait10secondsAfterJobNumber, RuntimeConfig runtimeConfig, Session replyTo, String replyToMessageId)
+        throws ERezeptWorkflowException {
+        return signBundleWithIdentifiers(bundles, wait10secondsAfterJobNumber, runtimeConfig, replyTo, replyToMessageId, true);
     }
 
     /**
@@ -606,7 +672,7 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
                     signRequest.setRequestID(bundle.getId());
                 }
                 signRequest.setDocument(document);
-                signRequest.setIncludeRevocationInfo(appConfig.includeRevocationInfoEnabled());
+                signRequest.setIncludeRevocationInfo(appConfig.isIncludeRevocationInfo());
                 return signRequest;
             }).collect(Collectors.toList());
 
@@ -655,7 +721,7 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
                     contextType.setUserId(UUID.randomUUID().toString());
                 }
                 SignatureServicePortTypeV755 signatureServicePortTypeV755 = connectorServicesProvider.getSignatureServicePortTypeV755(runtimeConfig);
-                if (appConfig.enableBatchSign()) {
+                if (appConfig.isEnableBatchSign()) {
                     String jobNumber = signatureServicePortTypeV755.getJobNumber(contextType);
                     signResponsesV755 = signatureServicePortTypeV755.signDocument(
                         signatureServiceCardHandle,
@@ -677,9 +743,9 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
                                 contextType,
                                 tvMode,
                                 jobNumber,
-                                Arrays.asList(signRequestV755)
+                                Collections.singletonList(signRequestV755)
                             );
-                            return list.get(0);
+                            return list.getFirst();
                         } catch (FaultMessage e) {
                             exceptionEvent.fireAsync(new ExceptionWithReplyToException(e, replyTo, replyToMessageId));
                             return null;
@@ -697,10 +763,10 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
                     }
                     return null;
                 }).collect(Collectors.toList());
-                // PTV4, could be PTV3 as well, to be refactored in a future task
+                // PTV4 could be PTV3 as well, to be refactored in a future task
             } else {
                 SignatureServicePortTypeV740 signatureServicePortType = connectorServicesProvider.getSignatureServicePortType(runtimeConfig);
-                if (appConfig.enableBatchSign()) {
+                if (appConfig.isEnableBatchSign()) {
                     signResponses = signatureServicePortType.signDocument(
                         signatureServiceCardHandle,
                         contextType,
@@ -717,13 +783,13 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
                                 contextType,
                                 tvMode,
                                 signatureServicePortType.getJobNumber(contextType),
-                                Arrays.asList(signRequest)
+                                Collections.singletonList(signRequest)
                             );
                         } catch (FaultMessage e) {
                             exceptionEvent.fireAsync(new ExceptionWithReplyToException(e, replyTo, replyToMessageId));
                             return null;
                         }
-                        return list.get(0);
+                        return list.getFirst();
                     }).collect(Collectors.toList());
                 }
             }
@@ -744,7 +810,7 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
                 byte[] sig = signResponses.get(i).getSignatureObject().getBase64Signature().getValue();
                 try {
                     Path path = Paths.get(thisMoment + "-" + i + ".p7s");
-                    log.info("Generating " + path.toAbsolutePath().toString());
+                    log.info("Generating " + path.toAbsolutePath());
                     Files.write(path, sig);
                 } catch (IOException e) {
                     log.log(Level.SEVERE, "Could not generate signature files", e);
@@ -779,12 +845,27 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         return canonXmlBytes;
     }
 
+    public Task createERezeptTask() {
+        return createERezeptTask(null);
+    }
+
+    public Task createERezeptTask(RuntimeConfig runtimeConfig) {
+        return createERezeptTask(true, runtimeConfig);
+    }
+
+    /**
+     * This function creates an empty task based on workflow 160 (Muster 16) on the
+     * prescription server.
+     */
+    public Task createERezeptTask(boolean firstTry, RuntimeConfig runtimeConfig) {
+        return createERezeptTask(firstTry, runtimeConfig, "160");
+    }
+
     /**
      * This function creates an empty task based on workflow 160 (Muster 16) on the
      * prescription server.
      */
     public Task createERezeptTask(boolean firstTry, RuntimeConfig runtimeConfig, String flowtype) {
-        requestNewAccessTokenIfNecessary(runtimeConfig, null, null);
         // https://github.com/gematik/api-erp/blob/master/docs/erp_bereitstellen.adoc#e-rezept-erstellen
         // POST to https://prescriptionserver.telematik/Task/$create
 
@@ -799,11 +880,15 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         String parameterString = fhirContext.newXmlParser().encodeResourceToString(parameters);
         log.fine("Parameter String: " + parameterString);
 
-        try (Response response = client.target(appConfig.getPrescriptionServiceURL()).path("/Task/$create").request()
+        Invocation.Builder builder = client.target(appConfig.getPrescriptionServiceURL())
+            .path("/Task/$create").request()
             .header("User-Agent", appConfig.getUserAgent())
-            .header("Authorization", "Bearer " + bearerToken.get(runtimeConfig))
-            .post(Entity.entity(parameterString, "application/fhir+xml; charset=utf-8"))) {
-
+            .header("Authorization", "Bearer " + bearerTokenService.getBearerToken(runtimeConfig));
+        if (appConfig.isZetaEnabled()) {
+            String poppToken = poppClient.getToken(runtimeConfig, null);
+            builder = builder.header("X-Popp-Token", poppToken);
+        }
+        try (Response response = builder.post(Entity.entity(parameterString, "application/fhir+xml; charset=utf-8"))) {
             String taskString = response.readEntity(String.class);
 
             // if this was the first try, try again, this will request a new bearer token
@@ -831,14 +916,13 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
      * prescription server.
      */
     public void abortERezeptTask(RuntimeConfig runtimeConfig, String taskId, String accessCode) {
-        requestNewAccessTokenIfNecessary(runtimeConfig, null, null);
         String url = appConfig.getPrescriptionServiceURL();
-        try (Response response = client.target(url).path("/Task").path("/" + taskId).path("/$abort")
+        try (Response response = client.target(url)
+            .path("/Task").path("/" + taskId).path("/$abort")
             .request()
             .header("User-Agent", appConfig.getUserAgent())
-            .header("Authorization", "Bearer " + bearerToken.get(runtimeConfig))
-            .header("X-AccessCode", accessCode)
-            .post(Entity.entity("", "application/fhir+xml; charset=utf-8"))) {
+            .header("Authorization", "Bearer " + bearerTokenService.getBearerToken(runtimeConfig))
+            .header("X-AccessCode", accessCode).post(Entity.entity("", "application/fhir+xml; charset=utf-8"))) {
             String taskString = response.readEntity(String.class);
             // if it is not successful
             if (Response.Status.Family.familyOf(response.getStatus()) != Response.Status.Family.SUCCESSFUL) {
@@ -857,7 +941,6 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
      * @param abortTasksEvent event that contains the task to abort
      */
     public void onAbortTasksEvent(@ObservesAsync AbortTasksEvent abortTasksEvent) {
-        requestNewAccessTokenIfNecessary(abortTasksEvent.getRuntimeConfig(), abortTasksEvent.getReplyTo(), abortTasksEvent.getId());
         List<AbortTaskStatus> abortTaskStatusList = new ArrayList<>();
         for (AbortTaskEntry abortTaskEntry : abortTasksEvent.getTasks()) {
             AbortTaskStatus abortTaskStatus = new AbortTaskStatus(abortTaskEntry);
@@ -968,7 +1051,7 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
             Status status = new Status();
             status.setResult("OK");
             ComfortSignatureStatusEnum comfortSignatureStatus = ComfortSignatureStatusEnum.DISABLED;
-            // comfort signature not activated
+            // comfort signature is not activated
             try {
                 return new GetSignatureModeResponseEvent(status, comfortSignatureStatus, 0, DatatypeFactory.newInstance().newDuration(0l), null);
             } catch (DatatypeConfigurationException e) {
@@ -1062,7 +1145,10 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
     public GetCardsResponse getCards(RuntimeConfig runtimeConfig) throws de.gematik.ws.conn.eventservice.wsdl.v7.FaultMessage {
         GetCards parameter = new GetCards();
         parameter.setContext(connectorServicesProvider.getContextType(runtimeConfig));
-        EventServicePortType eventServicePortType = connectorServicesProvider.getEventServicePortType(runtimeConfig); // todo: if runtimeconfig without userid/hba/smcb: connectorBaseURL ignored ! request to http://ti-konnektor/eventservice
+
+        // TODO: if runtime config without userid/hba/smcb: connectorBaseURL ignored!
+        //       request goes to http://ti-konnektor/eventservice
+        EventServicePortType eventServicePortType = connectorServicesProvider.getEventServicePortType(runtimeConfig);
         if (eventServicePortType == null) {
             throw new RuntimeException("EventServicePortType is null. This normally means that the connector configuration is not correct.");
         } else {
@@ -1077,13 +1163,14 @@ public class ERezeptWorkflowService extends BearerTokenManageService {
         String prescriptionServiceURL = (runtimeConfig != null && runtimeConfig.getPrescriptionServerURL() != null)
             ? runtimeConfig.getPrescriptionServerURL()
             : appConfig.getPrescriptionServiceURL();
-        if (prescriptionServiceURL == null) return false;
-        // use a http client that does not use a VAU implementation
-        Client testClient = ClientBuilder.newBuilder()
+        if (prescriptionServiceURL == null) {
+            return false;
+        }
+        // use an http client that does not use a VAU implementation
+        try (Response response = ClientBuilder.newBuilder()
             .readTimeout(3, TimeUnit.SECONDS)
             .connectTimeout(3, TimeUnit.SECONDS)
-            .build();
-        try (Response response = testClient
+            .build()
             .target(prescriptionServiceURL)
             .request()
             .header("User-Agent", appConfig.getUserAgent())

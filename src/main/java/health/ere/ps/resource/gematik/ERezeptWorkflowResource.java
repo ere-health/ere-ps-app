@@ -17,12 +17,7 @@ import health.ere.ps.service.gematik.PrefillPrescriptionService;
 import health.ere.ps.service.pdf.DocumentService;
 import jakarta.inject.Inject;
 import jakarta.servlet.http.HttpServletRequest;
-import jakarta.ws.rs.GET;
-import jakarta.ws.rs.HeaderParam;
-import jakarta.ws.rs.POST;
-import jakarta.ws.rs.Path;
-import jakarta.ws.rs.QueryParam;
-import jakarta.ws.rs.WebApplicationException;
+import jakarta.ws.rs.*;
 import jakarta.ws.rs.client.Entity;
 import jakarta.ws.rs.core.Context;
 import jakarta.ws.rs.core.Response;
@@ -41,11 +36,10 @@ import java.text.ParseException;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.stream.Collectors;
+import static health.ere.ps.resource.gematik.Extractors.extractRuntimeConfigFromHeaders;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import java.util.stream.Collectors;
-
-import static health.ere.ps.resource.gematik.Extractors.extractRuntimeConfigFromHeaders;
 import static jakarta.ws.rs.core.MediaType.APPLICATION_JSON;
 import static jakarta.ws.rs.core.MediaType.APPLICATION_XML;
 import static jakarta.ws.rs.core.MediaType.TEXT_PLAIN;
@@ -185,7 +179,6 @@ public class ERezeptWorkflowResource {
     @Path("idp-token")
     public String idpToken() {
         RuntimeConfig runtimeConfig = extractRuntimeConfigFromHeaders(httpServletRequest, userConfig);
-        eRezeptWorkflowService.requestNewAccessTokenIfNecessary(runtimeConfig, null, null);
         return eRezeptWorkflowService.getBearerToken(runtimeConfig);
     }
 
@@ -195,6 +188,7 @@ public class ERezeptWorkflowResource {
         RuntimeConfig runtimeConfig = extractRuntimeConfigFromHeaders(httpServletRequest, userConfig);
         return eRezeptWorkflowService.getSignatureMode(runtimeConfig, null, null);
     }
+
 
     @POST
     @Path("test-prescription")
@@ -216,6 +210,7 @@ public class ERezeptWorkflowResource {
                 accessCode = identifier.getValue();
             }
         }
+
         bundle.getIdentifier().setValue(taskId);
 
         SignResponse signResponse;

@@ -1,31 +1,29 @@
 package health.ere.ps.config;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import health.ere.ps.event.AbortTasksEvent;
+import health.ere.ps.model.config.UserConfigurations;
+import jakarta.json.Json;
+import jakarta.json.JsonObject;
+import org.junit.jupiter.api.Test;
 
 import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.util.Optional;
 
-import jakarta.json.Json;
-import jakarta.json.JsonObject;
-
-import org.junit.jupiter.api.Test;
-
-import health.ere.ps.event.AbortTasksEvent;
-import health.ere.ps.model.config.UserConfigurations;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 
 public class RuntimeConfigTest {
     @Test
     public void testUserConfigurations() throws FileNotFoundException {
-        JsonObject messageWithRuntimeConfig = Json.createReader(new FileInputStream("src/test/resources/websocket-messages/AbortTasks-With-RuntimeConfig.json")).readObject();
+        JsonObject messageWithRuntimeConfig = Json.createReader(new FileInputStream("./src/test/resources/websocket-messages/AbortTasks-With-RuntimeConfig.json")).readObject();
         AbortTasksEvent abortTasksEvent = new AbortTasksEvent(messageWithRuntimeConfig, null, null);
         assertEquals("HBA-1", abortTasksEvent.getRuntimeConfig().getEHBAHandle());
         assertEquals("SMCB-1", abortTasksEvent.getRuntimeConfig().getSMCBHandle());
         assertEquals("https://localhost:8080/", abortTasksEvent.getRuntimeConfig().getConnectorBaseURL());
-        assertEquals("admin", abortTasksEvent.getRuntimeConfig().getConfigurations().getBasicAuthUsername());
-        assertEquals("password", abortTasksEvent.getRuntimeConfig().getConfigurations().getBasicAuthPassword());
-        assertEquals("data:application/x-pkcs12;base64,MIA", abortTasksEvent.getRuntimeConfig().getConfigurations().getClientCertificate().substring(0, 36));
-        assertEquals("00", abortTasksEvent.getRuntimeConfig().getConfigurations().getClientCertificatePassword());
+        assertEquals("admin", abortTasksEvent.getRuntimeConfig().getUserConfigurations().getBasicAuthUsername());
+        assertEquals("password", abortTasksEvent.getRuntimeConfig().getUserConfigurations().getBasicAuthPassword());
+        assertEquals("data:application/x-pkcs12;base64,MIA", abortTasksEvent.getRuntimeConfig().getUserConfigurations().getClientCertificate().substring(0, 36));
+        assertEquals("00", abortTasksEvent.getRuntimeConfig().getUserConfigurations().getClientCertificatePassword());
         assertEquals("mandant-id", abortTasksEvent.getRuntimeConfig().getMandantId());
         assertEquals("crypt", abortTasksEvent.getRuntimeConfig().getTvMode());
         assertEquals("user-id", abortTasksEvent.getRuntimeConfig().getUserId());
@@ -56,7 +54,7 @@ public class RuntimeConfigTest {
         assertEquals("5", runtimeConfig.getUserId());
         assertEquals("6", runtimeConfig.getWorkplaceId());
 
-        runtimeConfig.getConfigurations().setConnectorBaseURL("7");
+        ((UserConfigurations) runtimeConfig.getUserConfigurations()).setConnectorBaseURL("7");
         assertEquals("7", runtimeConfig.getConnectorBaseURL());
     }
 

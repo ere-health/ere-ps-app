@@ -1,11 +1,10 @@
 package health.ere.ps.retry;
 
-import org.jboss.logmanager.Level;
-
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Predicate;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
 public class Retrier {
@@ -16,7 +15,7 @@ public class Retrier {
     }
 
     public static <T> T callAndRetry(
-        List<Integer> retrySeconds,
+        List<Integer> retryMillis,
         int retryPeriodMs,
         RetryAction<T> action,
         Predicate<T> predicate
@@ -25,21 +24,21 @@ public class Retrier {
         if (result != null && predicate.test(result)) {
             return result;
         }
-        List<Integer> retries = retrySeconds.stream().filter(Objects::nonNull).sorted().toList();
+        List<Integer> retries = retryMillis.stream().filter(Objects::nonNull).sorted().toList();
         if (!retries.isEmpty()) {
             int k = 0;
             long start = System.currentTimeMillis();
             while (result == null || !predicate.test(result)) {
-                Integer timeoutSec = retries.get(k++);
+                Integer timeoutMs = retries.get(k++);
                 if (k >= retries.size()) {
                     k = retries.size() - 1;
                 }
                 long delta = System.currentTimeMillis() - start;
-                if (delta + timeoutSec * 1000 > retryPeriodMs) {
+                if (delta + timeoutMs > retryPeriodMs) {
                     break;
                 }
                 try {
-                    TimeUnit.SECONDS.sleep(timeoutSec);
+                    TimeUnit.MILLISECONDS.sleep(timeoutMs);
                 } catch (InterruptedException ignored) {
                 }
                 result = safeExecute(action);
@@ -51,8 +50,13 @@ public class Retrier {
     private static <T> T safeExecute(RetryAction<T> action) {
         try {
             return action.execute();
-        } catch (Throwable t) {
+        } catch (Exception t) {
             log.log(Level.SEVERE, "Error while executing retryable action", t);
+        } catch (Throwable t) {
+            // Log in case that happens in an unchecked executor task
+            // to not miss something like an OutOfMemoryError
+            log.log(Level.SEVERE, "Caught throwable!!! Panic!", t);
+            throw t;
         }
         return null;
     }

@@ -8,6 +8,7 @@ import static org.mockito.Mockito.when;
 
 import java.io.IOException;
 import java.security.cert.CertificateException;
+import java.security.cert.CertificateExpiredException;
 import java.security.cert.X509Certificate;
 import java.util.Base64;
 
@@ -25,7 +26,6 @@ import health.ere.ps.exception.connector.ConnectorCardCertificateReadException;
 import health.ere.ps.exception.connector.ConnectorCardsException;
 import health.ere.ps.service.connector.provider.MultiConnectorServicesProvider;
 import jakarta.xml.ws.Holder;
-import io.quarkus.logging.Log;
 
 class CardCertificateReaderServiceTest {
 
@@ -71,8 +71,9 @@ class CardCertificateReaderServiceTest {
                 "Smart card certificate was retrieved");
         try {
             x509Certificate.checkValidity();
-        } catch (Exception e) {
-            Log.info("Certificate is expired");
+            fail();
+        } catch(CertificateExpiredException ex) {
+
         }
     }
 }

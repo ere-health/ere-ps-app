@@ -1,15 +1,15 @@
 package health.ere.ps.config;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
-
+import de.health.service.config.api.IUserConfigurations;
+import health.ere.ps.model.config.UserConfigurations;
+import health.ere.ps.service.config.UserConfigurationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 import health.ere.ps.event.config.UserConfigurationsUpdateEvent;
-import health.ere.ps.model.config.UserConfigurations;
-import health.ere.ps.service.config.UserConfigurationService;
 
 public class UserConfigTest {
 
@@ -32,7 +32,7 @@ public class UserConfigTest {
 
     @Test
     public void testGetConfigurations() {
-        UserConfigurations configurations = userConfig.getConfigurations();
+        IUserConfigurations configurations = userConfig.getUserConfigurations();
         assertEquals("https://example.com", configurations.getConnectorBaseURL());
         assertEquals("123456", configurations.getMandantId());
         // Add more assertions for other configuration properties

@@ -1,11 +1,12 @@
 package health.ere.ps.service.connector;
 
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
+import health.ere.ps.config.RuntimeConfig;
+import health.ere.ps.config.UserConfig;
+import health.ere.ps.model.config.UserConfigurations;
+import health.ere.ps.service.connector.provider.SingleConnectorServicesProvider;
+import org.junit.jupiter.api.Test;
 
+import javax.net.ssl.KeyManager;
 import java.io.File;
 import java.io.IOException;
 import java.net.URISyntaxException;
@@ -13,16 +14,14 @@ import java.security.KeyStoreException;
 import java.security.NoSuchAlgorithmException;
 import java.security.cert.CertificateException;
 
-import javax.net.ssl.KeyManager;
-
-import org.junit.jupiter.api.Test;
-
-import health.ere.ps.config.RuntimeConfig;
-import health.ere.ps.config.UserConfig;
-import health.ere.ps.service.connector.provider.SingleConnectorServicesProvider;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 public class SingleConnectorServicesProviderTest {
-    private String keystoreFileName = "src/test/resources/certs/keystore.p12";
+    private String keystoreFileName = "./src/test/resources/certs/keystore.p12";
     private String keystoreFilePass = "123456";
     
     @Test
@@ -41,7 +40,7 @@ public class SingleConnectorServicesProviderTest {
     public void testConstructorWithMultiKeyWithoutPassword() {
         jakarta.enterprise.event.Event<Exception> exceptionEvent = mock(jakarta.enterprise.event.Event.class);
         UserConfig runtimeConfig = new RuntimeConfig();
-        runtimeConfig.getConfigurations().setClientCertificate(new File(keystoreFileName).toURI().toString()+"?alias=key2");
+        ((UserConfigurations) runtimeConfig.getUserConfigurations()).setClientCertificate(new File(keystoreFileName).toURI().toString()+"?alias=key2");
         new SingleConnectorServicesProvider(runtimeConfig, exceptionEvent);
         verify(exceptionEvent).fireAsync(any());
     }
@@ -50,8 +49,8 @@ public class SingleConnectorServicesProviderTest {
     public void testConstructorWithMultiKeyWithPassword() {
         jakarta.enterprise.event.Event<Exception> exceptionEvent = mock(jakarta.enterprise.event.Event.class);
         UserConfig runtimeConfig = new RuntimeConfig();
-        runtimeConfig.getConfigurations().setClientCertificate(new File(keystoreFileName).toURI().toString()+"?alias=key2");
-        runtimeConfig.getConfigurations().setClientCertificatePassword(keystoreFilePass);
+        ((UserConfigurations) runtimeConfig.getUserConfigurations()).setClientCertificate(new File(keystoreFileName).toURI().toString()+"?alias=key2");
+        ((UserConfigurations) runtimeConfig.getUserConfigurations()).setClientCertificatePassword(keystoreFilePass);
         new SingleConnectorServicesProvider(runtimeConfig, exceptionEvent);
         verify(exceptionEvent, times(0)).fireAsync(any());
     }

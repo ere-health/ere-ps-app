@@ -7,6 +7,7 @@ import java.security.InvalidAlgorithmParameterException;
 import java.security.NoSuchAlgorithmException;
 import java.security.NoSuchProviderException;
 import java.security.cert.CertificateException;
+import java.util.Objects;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -38,10 +39,10 @@ import jakarta.ws.rs.core.Response;
 
 /**
  * Engine for RestEasy inspired by the Gematik implementation of VAU:
- * https://github.com/gematik/ref-ePA-vauchannel/blob/master/vauchannel-cxf/src/main/java/de/gematik/ti/vauchannel/cxf/AESInterceptor.java
+ * <a href="https://github.com/gematik/ref-ePA-vauchannel/blob/master/vauchannel-cxf/src/main/java/de/gematik/ti/vauchannel/cxf/AESInterceptor.java">...</a>
  * <p>
  * Certificate can be downloaded here:
- * https://fd.erezept-instanz1.titus.ti-dienste.de/VAUCertificate
+ * <a href="https://fd.erezept-instanz1.titus.ti-dienste.de/VAUCertificate">...</a>
  */
 public class VAUEngine extends ApacheHttpClient43Engine {
     private static final Logger log = Logger.getLogger(VAUEngine.class.getName());
@@ -51,7 +52,7 @@ public class VAUEngine extends ApacheHttpClient43Engine {
     ThreadLocal<String> requestidThreadLocal = new ThreadLocal<>();
     String userpseudonym = "0";
     private VAU vau;
-    private ThreadLocal<byte[]> aeskeyThreadLocal = new ThreadLocal<>();
+    private final ThreadLocal<byte[]> aeskeyThreadLocal = new ThreadLocal<>();
 
     public VAUEngine(String fachdienstUrl) {
         this.fachdienstUrl = fachdienstUrl;
@@ -59,7 +60,7 @@ public class VAUEngine extends ApacheHttpClient43Engine {
 
     /**
      * This function inits a Vau session described in the following document
-     * https://fachportal.gematik.de/fachportal-import/files/gemSpec_Krypt_V2.19.0.pdf
+     * <a href="https://fachportal.gematik.de/fachportal-import/files/gemSpec_Krypt_V2.19.0.pdf">...</a>
      * Chapter 6 Page 78
      */
     public void initVauSession() {
@@ -91,6 +92,8 @@ public class VAUEngine extends ApacheHttpClient43Engine {
         }
 
         String accessCode = (String) newHeaders.getFirst("X-AccessCode");
+        String poppToken = (String) newHeaders.getFirst("X-PoPP-Token");
+
         String contentType = (newHeaders.getFirst("Content-Type") != null) ? newHeaders.getFirst("Content-Type").toString() : "application/octet-stream";
 
         newHeaders.putSingle("X-erp-user", "l"); //Leistungserbringer
@@ -109,6 +112,9 @@ public class VAUEngine extends ApacheHttpClient43Engine {
                 (accessCode != null ? "X-AccessCode: " + accessCode + "\r\n" : "") +
                 "User-Agent: " + userAgent + "\r\n" +
                 "Accept: application/fhir+xml; charset=utf-8\r\n";
+            if (!Objects.isNull(poppToken)) {
+                content += ("X-PoPP-Token: " + poppToken + "\r\n");
+            }
             log.fine(contentType);
             if(httpEntity != null) {
                     log.fine(httpEntity.toString());
@@ -159,14 +165,12 @@ public class VAUEngine extends ApacheHttpClient43Engine {
 
     @Override
     public Response invoke(Invocation inv) {
-        Response response = null;
-        
         ClientInvocation request = (ClientInvocation) inv;
         if(request.getMethod().equals("GET")) {
             // enforce that build entity is called
             request.setEntityObject("");
         }
-        response = super.invoke(inv);
+        Response response = super.invoke(inv);
 
         byte[] transportedData;
         byte[] responseBytes = null;
@@ -194,11 +198,11 @@ public class VAUEngine extends ApacheHttpClient43Engine {
             }
         } catch (Exception e) {
             if(responseBytes != null) {
-                log.info("VAU Response Bytes: "+VAU.byteArrayToHexString(responseBytes));
+                log.fine("VAU Response Bytes: "+VAU.byteArrayToHexString(responseBytes));
             }
             byte[] aeskey = aeskeyThreadLocal.get();
             if(aeskey != null) {
-                log.info("VAU AES Key: "+VAU.byteArrayToHexString(aeskey));
+                log.fine("VAU AES Key: "+VAU.byteArrayToHexString(aeskey));
             }
             throw new RuntimeException(e);
         }

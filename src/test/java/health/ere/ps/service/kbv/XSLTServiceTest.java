@@ -14,7 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 public class XSLTServiceTest {
-    
+
     IParser parser = FhirContext.forR4().newXmlParser();
 
     @Test
@@ -30,7 +30,7 @@ public class XSLTServiceTest {
     }
 
     @Test
-    public void testGenerateHTMLForPF08() throws IOException, TransformerException {
+    public void testGenerateHTMLForPF08() throws IOException {
         List<Bundle> bundles = new ArrayList<>();
         bundles.add(parser.parseResource(Bundle.class, getXmlString("src/test/resources/kbv-zip/PF08_1.xml")));
         bundles.add(parser.parseResource(Bundle.class, getXmlString("src/test/resources/kbv-zip/PF08_2.xml")));

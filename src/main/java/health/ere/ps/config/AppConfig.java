@@ -1,21 +1,20 @@
 package health.ere.ps.config;
 
+import de.health.service.cetp.CETPServer;
+import de.health.service.config.api.ISubscriptionConfig;
+import health.ere.ps.service.idp.client.IdpHttpClientService;
 import jakarta.enterprise.context.ApplicationScoped;
+import lombok.Getter;
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-import java.net.URI;
-import java.net.URISyntaxException;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.logging.Level;
-import java.util.logging.Logger;
 
+@Getter
 @ApplicationScoped
-public class AppConfig {
-
-    private static final Logger log = Logger.getLogger(AppConfig.class.getName());
+public class AppConfig implements ISubscriptionConfig {
 
     @ConfigProperty(name = "ere.workflow-service.prescription.server.url")
     String prescriptionServiceURL;
@@ -35,6 +34,24 @@ public class AppConfig {
     @ConfigProperty(name = "idp.initialization.period.seconds")
     Optional<Integer> idpInitializationPeriodSeconds;
 
+    @ConfigProperty(name = "cetp.subscriptions.renewal.safe.period.seconds")
+    Optional<Integer> cetpSubscriptionsRenewalSafePeriodSeconds;
+
+    @ConfigProperty(name = "cetp.subscriptions.maintenance.retry.interval.ms")
+    Optional<Integer> subscriptionsMaintenanceRetryIntervalMs;
+
+    @ConfigProperty(name = "cetp.subscriptions.force.resubscribe.period.seconds")
+    Optional<Integer> forceResubscribePeriodSeconds;
+
+    @ConfigProperty(name = "cetp.subscriptions.event-to-host")
+    Optional<String> eventToHost;
+
+    @ConfigProperty(name = "cetp.track.batch.size")
+    Optional<Integer> trackBatch;
+
+    @ConfigProperty(name = "ere.billing.csv.folder")
+    Optional<String> csvFolder;
+
     @ConfigProperty(name = "idp.auth.request.url")
     String idpAuthRequestURL;
 
@@ -46,6 +63,9 @@ public class AppConfig {
 
     @ConfigProperty(name = "ere-workflow-service.batch-sign.enable")
     boolean enableBatchSign;
+
+    @ConfigProperty(name = "trigger.smcb.pin.verification", defaultValue = "true")
+    boolean triggerSmcbPinVerification;
 
     @ConfigProperty(name = "ere-workflow-service.includeRevocationInfo.enable", defaultValue = "true")
     boolean includeRevocationInfo;
@@ -71,23 +91,89 @@ public class AppConfig {
     @ConfigProperty(name = "connector.cert.auth.store.file.password")
     Optional<String> certAuthStoreFilePassword;
 
+    // main line: default connector base url (optional so that existing installations without the key still start)
     @ConfigProperty(name = "connector.base.url")
-    String connectorBaseURL;
+    Optional<String> connectorBaseURL;
 
-    public String getPrescriptionServiceURL() {
-        return prescriptionServiceURL;
+    @ConfigProperty(name = "cardlink.server.url")
+    Optional<String> cardLinkServer;
+
+    @ConfigProperty(name = "connector.host")
+    String konnectorHost;
+
+    @ConfigProperty(name = "connector.cetp.port")
+    Optional<Integer> cetpPort;
+
+    @ConfigProperty(name = "vsdm.response.for.cardlink.enabled", defaultValue = "false")
+    boolean vsdmResponseForCardlinkEnabled;
+
+    @ConfigProperty(name = "zeta.enabled", defaultValue = "false")
+    boolean zetaEnabled;
+
+    @ConfigProperty(name = "popp.server.url", defaultValue = "https://popp-server.com")
+    String poppServerUrl;
+
+    @ConfigProperty(name = "zeta.product.id", defaultValue = "ere-health-client")
+    String zetaProductId;
+
+    @ConfigProperty(name = "zeta.product.version", defaultValue = "0.0.1")
+    String zetaProductVersion;
+
+    @ConfigProperty(name = "zeta.client.name", defaultValue = "zetaClientName")
+    String zetaClientName;
+
+    public String getDiscoveryDocumentUrl() {
+        return getIdpBaseURL() + IdpHttpClientService.DISCOVERY_DOCUMENT_URI;
     }
 
-    public String getVerifyHostname() {
-        return verifyHostname;
+    public int getIdpInitializationPeriodMs() {
+        return idpInitializationPeriodSeconds.orElse(180) * 1000;
     }
 
-    public String getIdpClientId() {
-        return idpClientId;
+    @Override
+    public int getCetpSubscriptionsRenewalSafePeriodMs() {
+        return cetpSubscriptionsRenewalSafePeriodSeconds.orElse(600) * 1000;
     }
 
-    public String getIdpAuthRequestRedirectURL() {
-        return idpAuthRequestRedirectURL;
+    @Override
+    public int getCetpSubscriptionsMaintenanceRetryIntervalMs() {
+        return subscriptionsMaintenanceRetryIntervalMs.orElse(5000);
+    }
+
+    public String getConnectorBaseURL() {
+        return connectorBaseURL.orElse(null);
+    }
+
+    @Override
+    public int getForceResubscribePeriodSeconds() {
+        return forceResubscribePeriodSeconds.orElse(43200);
+    }
+
+    @Override
+    public String getDefaultCardLinkServer() {
+        return cardLinkServer.orElse("wss://cardlink.service-health.de:8444/websocket/80276003650110006580-20230112");
+    }
+
+    @Override
+    public String getDefaultEventToHost() {
+        return eventToHost.orElseThrow();
+    }
+
+    @Override
+    public int getDefaultCetpServerPort() {
+        return cetpPort.orElse(CETPServer.DEFAULT_PORT);
+    }
+
+    public int getTrackBatch() {
+        return trackBatch.orElse(100);
+    }
+
+    public String getBillingCsvFolder() {
+        return csvFolder.orElse("billing");
+    }
+
+    public List<Integer> getIdpInitializationRetriesMillis() {
+        return getIdpInitializationRetriesSeconds().stream().map(s -> s * 1000).toList();
     }
 
     public List<Integer> getIdpInitializationRetriesSeconds() {
@@ -101,18 +187,12 @@ public class AppConfig {
         }).filter(Objects::nonNull).toList();
     }
 
-    public int getIdpInitializationPeriodMs() {
-        return idpInitializationPeriodSeconds.orElse(180) * 1000;
+    // ERE-740 retry of sign/upload is configurable (isRetry() is generated by lombok)
+    public void setRetry(boolean retry) {
+        this.retry = retry;
     }
 
-    public String getIdpAuthRequestURL() {
-        return idpAuthRequestURL;
-    }
-
-    public String getIdpBaseURL() {
-        return idpBaseURL;
-    }
-
+    // accessor names of the main line, kept as aliases of the lombok getters
     public boolean vauEnabled() {
         return enableVau;
     }
@@ -124,45 +204,4 @@ public class AppConfig {
     public boolean includeRevocationInfoEnabled() {
         return includeRevocationInfo;
     }
-
-    public String getUserAgent() {
-        return userAgent;
-    }
-
-    public String getConnectorBaseURL() {
-        return connectorBaseURL;
-    }
-
-    public String getConnectorCrypt() {
-        return connectorCrypt;
-    }
-
-    public Optional<String> getCertAuthStoreFile() {
-        return certAuthStoreFile;
-    }
-
-    public Optional<String> getCertAuthStoreFilePassword() {
-        return certAuthStoreFilePassword;
-    }
-
-    public boolean isWriteSignatureFile() {
-        return this.writeSignatureFile;
-    }
-
-    public boolean getWriteSignatureFile() {
-        return this.writeSignatureFile;
-    }
-
-    public boolean getXmlBundleDirectProcess() {
-        return this.xmlBundleDirectProcess;
-    }
-
-    public boolean isRetry() {
-        return retry;
-    }
-
-    public void setRetry(boolean retry) {
-        this.retry = retry;
-    }
-
 }

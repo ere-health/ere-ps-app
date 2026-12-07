@@ -44,9 +44,6 @@ yarn-error.log
 /launcher/windows-installer/
 /launcher/target/
 
-# Test generated file
-user.properties
-
 # Generate secrets folder, but don't commit files
 src/test/resources/secret/*
 !src/test/resources/secret/.gitkeep
@@ -58,3 +55,6 @@ src/test/resources/secret/bundles-multiples-v1-1-0/*
 # Log folder
 logs/*
 !logs/.gitkeep
+
+# For local testings within the project but not meant for version control
+tmp/

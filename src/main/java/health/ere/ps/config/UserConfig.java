@@ -1,25 +1,24 @@
 package health.ere.ps.config;
 
-
-import java.util.Objects;
-import java.util.Optional;
-import java.util.logging.Logger;
-
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import de.health.service.config.api.IRuntimeConfig;
+import de.health.service.config.api.IUserConfigurations;
+import de.health.service.config.api.UserRuntimeConfig;
+import health.ere.ps.event.config.UserConfigurationsUpdateEvent;
+import health.ere.ps.model.config.UserConfigurations;
+import health.ere.ps.service.config.UserConfigurationService;
 import jakarta.annotation.PostConstruct;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.ObservesAsync;
 import jakarta.inject.Inject;
-
 import org.eclipse.microprofile.config.inject.ConfigProperty;
 
-import health.ere.ps.event.config.UserConfigurationsUpdateEvent;
-import health.ere.ps.model.config.UserConfigurations;
-import health.ere.ps.service.config.UserConfigurationService;
+import java.util.Objects;
+import java.util.Optional;
 
 @ApplicationScoped
-public class UserConfig {
-
-    private final static Logger log = Logger.getLogger(UserConfig.class.getName());
+public class UserConfig implements UserRuntimeConfig {
 
     @Inject
     UserConfigurationService configurationManagementService;
@@ -36,7 +35,7 @@ public class UserConfig {
     @ConfigProperty(name = "connector.client-system-id")
     String defaultClientSystemId;
 
-    //todo: shouldn't user-id be part of runtime-config? (comfortSignature!)
+    // todo: shouldn't user-id be part of runtime-config? (comfortSignature!)
     @ConfigProperty(name = "connector.user-id")
     Optional<String> defaultUserId;
 
@@ -51,82 +50,105 @@ public class UserConfig {
 
     String defaultMuster16TemplateProfile = "DENS";
 
-    private UserConfigurations configurations;
+    protected UserConfigurations userConfigurations;
 
     @PostConstruct
     void init() {
         updateProperties();
     }
-    
+
     public UserConfig() {
     }
 
-    public UserConfigurations getConfigurations() {
-        return configurations == null ? new UserConfigurations() : configurations;
+    @Override
+    @JsonProperty("configurations")
+    public IUserConfigurations getUserConfigurations() {
+        return userConfigurations == null ? new UserConfigurations() : userConfigurations;
+    }
+
+    @JsonIgnore
+    @Override
+    public IRuntimeConfig getRuntimeConfig() {
+        if (this instanceof RuntimeConfig runtimeConfig) {
+            return runtimeConfig;
+        } else {
+            return null;
+        }
+    }
+
+    @Override
+    public UserRuntimeConfig copy() {
+        RuntimeConfig runtimeConfig = new RuntimeConfig();
+        runtimeConfig.copyValuesFromUserConfig(this);
+        return runtimeConfig;
     }
 
     public String getErixaHotfolder() {
-        return getConfigurations().getErixaHotfolder();
+        return getUserConfigurations().getErixaHotfolder();
     }
 
     public String getErixaReceiverEmail() {
-        return getConfigurations().getErixaDrugstoreEmail();
+        return getUserConfigurations().getErixaDrugstoreEmail();
     }
 
     public String getErixaUserEmail() {
-        return getConfigurations().getErixaUserEmail();
+        return getUserConfigurations().getErixaUserEmail();
     }
 
     public String getErixaUserPassword() {
-        return getConfigurations().getErixaUserPassword();
+        return getUserConfigurations().getErixaUserPassword();
     }
 
     public String getConnectorBaseURL() {
-        return getConfigOrDefault(getConfigurations().getConnectorBaseURL(), defaultConnectorBaseURI);
+        return getConfigOrDefault(getUserConfigurations().getConnectorBaseURL(), defaultConnectorBaseURI);
     }
 
     public String getMandantId() {
-        return getConfigOrDefault(getConfigurations().getMandantId(), defaultMandantId);
+        return getConfigOrDefault(getUserConfigurations().getMandantId(), defaultMandantId);
     }
 
     public String getWorkplaceId() {
-        return getConfigOrDefault(getConfigurations().getWorkplaceId(), defaultWorkplaceId);
+        return getConfigOrDefault(getUserConfigurations().getWorkplaceId(), defaultWorkplaceId);
     }
 
     public String getClientSystemId() {
-        return getConfigOrDefault(getConfigurations().getClientSystemId(), defaultClientSystemId);
+        return getConfigOrDefault(getUserConfigurations().getClientSystemId(), defaultClientSystemId);
     }
 
     public String getUserId() {
-        return getConfigOrDefault(getConfigurations().getUserId(), defaultUserId == null ? null : defaultUserId.orElse(null));
+        return getConfigOrDefault(getUserConfigurations().getUserId(), defaultUserId == null ? null : defaultUserId.orElse(null));
     }
 
     public String getTvMode() {
-        return getConfigOrDefault(getConfigurations().getTvMode(), defaultTvMode);
+        return getConfigOrDefault(getUserConfigurations().getTvMode(), defaultTvMode);
     }
-    
+
     public String getConnectorVersion() {
-        return getConfigOrDefault(getConfigurations().getVersion(), defaultConnectorVersion);
+        return getConfigOrDefault(getUserConfigurations().getVersion(), defaultConnectorVersion);
     }
 
     public String getPruefnummer() {
-        return getConfigOrDefault(getConfigurations().getPruefnummer(), defaultPruefnummer);
+        return getConfigOrDefault(getUserConfigurations().getPruefnummer(), defaultPruefnummer);
     }
 
     public String getErixaApiKey() {
-        return getConfigurations().getErixaApiKey();
+        return getUserConfigurations().getErixaApiKey();
     }
 
     public String getMuster16TemplateConfiguration() {
-        return getConfigOrDefault(getConfigurations().getMuster16TemplateProfile(), defaultMuster16TemplateProfile);
+        return getConfigOrDefault(getUserConfigurations().getMuster16TemplateProfile(), defaultMuster16TemplateProfile);
     }
 
     public void handleUpdateProperties(@ObservesAsync UserConfigurationsUpdateEvent event) {
         updateProperties(event.getConfigurations());
     }
 
-    public void updateProperties(UserConfigurations configurations) {
-        this.configurations = configurations;
+    public void updateProperties(IUserConfigurations configurations) {
+        if (configurations instanceof UserConfigurations) {
+            this.userConfigurations = (UserConfigurations) configurations;
+        } else if (configurations instanceof de.health.service.cetp.konnektorconfig.UserConfigurations kcUserConfigurations) {
+            this.userConfigurations = new UserConfigurations(kcUserConfigurations.properties());
+        }
     }
 
     private void updateProperties() {
@@ -134,28 +156,51 @@ public class UserConfig {
     }
 
     private String getConfigOrDefault(String value, String defaultValue) {
-        if (value != null)
-            return value;
-        else if (defaultValue != null)
-            return defaultValue;
-        else {
-            return null;
-        }
+        return value != null ? value : defaultValue;
     }
 
     @Override
-    public boolean equals(Object o) {
-        if (o == this)
+    public boolean equals(Object obj) {
+        if (obj == this) {
             return true;
-        if (!(o instanceof UserConfig)) {
+        }
+        if (obj instanceof UserConfig userConfig) {
+            return Objects.equals(defaultConnectorBaseURI, userConfig.defaultConnectorBaseURI)
+                && Objects.equals(defaultMandantId, userConfig.defaultMandantId)
+                && Objects.equals(defaultWorkplaceId, userConfig.defaultWorkplaceId)
+                && Objects.equals(defaultClientSystemId, userConfig.defaultClientSystemId)
+                && Objects.equals(defaultUserId, userConfig.defaultUserId)
+                && Objects.equals(defaultTvMode, userConfig.defaultTvMode)
+                && Objects.equals(defaultConnectorVersion, userConfig.defaultConnectorVersion)
+                && Objects.equals(defaultPruefnummer, userConfig.defaultPruefnummer)
+                && Objects.equals(defaultMuster16TemplateProfile, userConfig.defaultMuster16TemplateProfile)
+                && Objects.equals(userConfigurations, userConfig.userConfigurations);
+        } else {
             return false;
         }
-        UserConfig userConfig = (UserConfig) o;
-        return Objects.equals(defaultConnectorBaseURI, userConfig.defaultConnectorBaseURI) && Objects.equals(defaultMandantId, userConfig.defaultMandantId) && Objects.equals(defaultWorkplaceId, userConfig.defaultWorkplaceId) && Objects.equals(defaultClientSystemId, userConfig.defaultClientSystemId) && Objects.equals(defaultUserId, userConfig.defaultUserId) && Objects.equals(defaultTvMode, userConfig.defaultTvMode) && Objects.equals(defaultConnectorVersion, userConfig.defaultConnectorVersion) && Objects.equals(defaultPruefnummer, userConfig.defaultPruefnummer) && Objects.equals(defaultMuster16TemplateProfile, userConfig.defaultMuster16TemplateProfile) && Objects.equals(configurations, userConfig.configurations);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(defaultConnectorBaseURI, defaultMandantId, defaultWorkplaceId, defaultClientSystemId, defaultUserId, defaultTvMode, defaultConnectorVersion, defaultPruefnummer, defaultMuster16TemplateProfile, configurations);
+        return Objects.hash(
+            defaultConnectorBaseURI, defaultMandantId, defaultWorkplaceId, defaultClientSystemId, defaultUserId,
+            defaultTvMode, defaultConnectorVersion, defaultPruefnummer, defaultMuster16TemplateProfile, userConfigurations
+        );
+    }
+
+    @Override
+    public String toString() {
+        return "UserConfig{" +
+               "defaultConnectorBaseURI='" + defaultConnectorBaseURI + '\'' +
+               ", defaultMandantId='" + defaultMandantId + '\'' +
+               ", defaultWorkplaceId='" + defaultWorkplaceId + '\'' +
+               ", defaultClientSystemId='" + defaultClientSystemId + '\'' +
+               ", defaultUserId=" + defaultUserId +
+               ", defaultTvMode='" + defaultTvMode + '\'' +
+               ", defaultConnectorVersion='" + defaultConnectorVersion + '\'' +
+               ", defaultPruefnummer='" + defaultPruefnummer + '\'' +
+               ", defaultMuster16TemplateProfile='" + defaultMuster16TemplateProfile + '\'' +
+               ", configurations=" + userConfigurations +
+               '}';
     }
 }

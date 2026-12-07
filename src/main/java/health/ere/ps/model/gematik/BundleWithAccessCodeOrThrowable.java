@@ -1,11 +1,13 @@
 package health.ere.ps.model.gematik;
 
+import lombok.Data;
 import org.hl7.fhir.r4.model.Bundle;
 import org.hl7.fhir.r4.model.Bundle.BundleEntryComponent;
 import org.hl7.fhir.r4.model.MedicationRequest;
 
 import java.util.Optional;
 
+@Data
 public class BundleWithAccessCodeOrThrowable {
 
     private Bundle bundle;
@@ -44,49 +46,5 @@ public class BundleWithAccessCodeOrThrowable {
             .filter(c -> c.getResource() instanceof MedicationRequest)
             .findAny();
         medicationRequestOpt.ifPresent(beComponent -> setMedicationRequestId(beComponent.getResource().getId()));
-    }
-
-    public void setAccessCode(String accessCode) {
-        this.accessCode = accessCode;
-    }
-
-    public Throwable getThrowable() {
-        return this.throwable;
-    }
-
-    public void setThrowable(Throwable throwable) {
-        this.throwable = throwable;
-    }
-
-    public Bundle getBundle() {
-        return bundle;
-    }
-
-    public String getAccessCode() {
-        return accessCode;
-    }
-
-    public byte[] getSignedBundle() {
-        return this.signedBundle;
-    }
-
-    public void setSignedBundle(byte[] signedBundle) {
-        this.signedBundle = signedBundle;
-    }
-
-    public String getTaskId() {
-        return this.taskId;
-    }
-
-    public void setTaskId(String taskId) {
-        this.taskId = taskId;
-    }
-
-    public String getMedicationRequestId() {
-        return this.medicationRequestId;
-    }
-
-    public void setMedicationRequestId(String medicationRequestId) {
-        this.medicationRequestId = medicationRequestId;
     }
 }

@@ -19,7 +19,6 @@ import health.ere.ps.model.idp.client.token.AccessTokenBuilder;
 import health.ere.ps.model.idp.client.token.IdpJwe;
 import health.ere.ps.model.idp.client.token.JsonWebToken;
 import health.ere.ps.model.idp.crypto.PkiIdentity;
-import health.ere.ps.service.idp.IDPClient;
 import health.ere.ps.service.idp.client.authentication.AuthenticationChallengeVerifier;
 import org.apache.commons.codec.digest.DigestUtils;
 
@@ -32,8 +31,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
-public class MockIdpClient implements IDPClient {
+public class MockIdpClient {
+    
     private PkiIdentity serverIdentity;
     private String clientId;
     private boolean produceTokensWithInvalidSignature;
@@ -93,7 +94,6 @@ public class MockIdpClient implements IDPClient {
     public MockIdpClient() {
     }
 
-    @Override
     public IdpTokenResult login(final PkiIdentity clientIdentity)
             throws IdpJoseException, IdpCryptoException {
         assertThatMockIdClientIsInitialized();
@@ -132,7 +132,8 @@ public class MockIdpClient implements IDPClient {
         if (isProduceTokensWithInvalidSignature()) {
             final List<String> strings = Arrays.asList(accessToken.getRawString().split("\\."));
             strings.set(2, strings.get(2) + "mvK");
-            accessToken = new JsonWebToken(String.join(".", strings));
+            accessToken = new JsonWebToken(strings.stream()
+                .collect(Collectors.joining(".")));
         }
 
         return accessToken;
@@ -149,8 +150,7 @@ public class MockIdpClient implements IDPClient {
             .expiresAt(expiresAt));
     }
 
-    @Override
-    public void initializeClient() throws IdpCryptoException {
+    public MockIdpClient initializeClient() throws IdpCryptoException {
         getServerIdentity().setKeyId(Optional.of("puk_idp_sig"));
         getServerIdentity().setUse(Optional.of("sig"));
         setJwtProcessor(new IdpJwtProcessor(getServerIdentity()));
@@ -177,6 +177,7 @@ public class MockIdpClient implements IDPClient {
             .authenticationChallengeVerifier(new AuthenticationChallengeVerifier(getServerIdentity()))
             .encryptionKey(getEncryptionKey())
             .build());
+        return this;
     }
 
     private void assertThatMockIdClientIsInitialized() {

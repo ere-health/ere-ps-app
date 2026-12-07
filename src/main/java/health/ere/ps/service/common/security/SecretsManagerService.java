@@ -1,5 +1,22 @@
 package health.ere.ps.service.common.security;
 
+import de.health.service.cetp.ISecretsManager;
+import de.health.service.cetp.config.KonnektorConfig;
+import de.health.service.config.api.IUserConfigurations;
+import health.ere.ps.config.AppConfig;
+import health.ere.ps.exception.common.security.SecretsManagerException;
+import health.ere.ps.model.config.UserConfigurations;
+import health.ere.ps.service.config.UserConfigurationService;
+import health.ere.ps.service.connector.endpoint.SSLUtilities;
+import jakarta.annotation.PostConstruct;
+import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Event;
+import jakarta.inject.Inject;
+
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.TrustManager;
 import java.io.ByteArrayInputStream;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -15,25 +32,11 @@ import java.security.NoSuchAlgorithmException;
 import java.security.UnrecoverableKeyException;
 import java.security.cert.CertificateException;
 import java.util.Base64;
+import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import jakarta.annotation.PostConstruct;
-import jakarta.enterprise.context.ApplicationScoped;
-import jakarta.enterprise.event.Event;
-import jakarta.inject.Inject;
-import javax.net.ssl.KeyManager;
-import javax.net.ssl.KeyManagerFactory;
-import javax.net.ssl.SSLContext;
-import javax.net.ssl.TrustManager;
-
-import health.ere.ps.config.AppConfig;
-import health.ere.ps.exception.common.security.SecretsManagerException;
-import health.ere.ps.model.config.UserConfigurations;
-import health.ere.ps.service.config.UserConfigurationService;
-import health.ere.ps.service.connector.endpoint.SSLUtilities;
-
 @ApplicationScoped
-public class SecretsManagerService {
+public class SecretsManagerService implements ISecretsManager {
 
     private static final Logger log = Logger.getLogger(SecretsManagerService.class.getName());
 
@@ -47,6 +50,8 @@ public class SecretsManagerService {
     Event<Exception> exceptionEvent;
 
     private SSLContext sslContext;
+
+    KeyManagerFactory keyManagerFactory;
 
 
     public SecretsManagerService() {
@@ -66,20 +71,23 @@ public class SecretsManagerService {
         }
     }
 
-    public SSLContext createSSLContext(UserConfigurations userConfigurations) {
-        String base64UrlCertificate = userConfigurations.getClientCertificate();
-        String clientCertificateString = base64UrlCertificate.split(",")[1];
-        log.fine("Using certifcate: "+clientCertificateString);
-        byte[] clientCertificateBytes = Base64.getDecoder().decode(clientCertificateString);
+    public SSLContext createSSLContext(IUserConfigurations userConfigurations) {
+        String certificate = userConfigurations.getClientCertificate();
+        byte[] clientCertificateBytes = getClientCertificateBytes(certificate);
         try (ByteArrayInputStream certificateInputStream = new ByteArrayInputStream(clientCertificateBytes)) {
             return createSSLContext(userConfigurations.getClientCertificatePassword(), certificateInputStream);
         } catch (NoSuchAlgorithmException | KeyStoreException | CertificateException | IOException
                 | UnrecoverableKeyException | KeyManagementException e) {
-            log.severe("There was a problem when creating the SSLContext:");
-            e.printStackTrace();
+            log.log(Level.SEVERE, "There was a problem when creating the SSLContext:", e);
             exceptionEvent.fireAsync(e);
             return null;
         }
+    }
+
+    private byte[] getClientCertificateBytes(String base64UrlCertificate) {
+        String clientCertificateString = base64UrlCertificate.split(",")[1];
+        log.fine("Using certificate: "+clientCertificateString);
+        return Base64.getDecoder().decode(clientCertificateString);
     }
 
     public void acceptAllCertificates() {
@@ -89,8 +97,7 @@ public class SecretsManagerService {
             sslContext.init(null, new TrustManager[]{new SSLUtilities.FakeX509TrustManager()},
                 null);
         } catch (NoSuchAlgorithmException | KeyManagementException e) {
-            log.severe("There was a problem when creating the SSLContext:");
-            e.printStackTrace();
+            log.log(Level.SEVERE,"There was a problem when creating the SSLContext:", e);
             exceptionEvent.fireAsync(e);
         }
     }
@@ -103,8 +110,7 @@ public class SecretsManagerService {
             sslContext = createSSLContext(connectorTlsCertAuthStorePwd, certificateInputStream);
         } catch (NoSuchAlgorithmException | KeyStoreException | CertificateException | IOException
                 | UnrecoverableKeyException | KeyManagementException e) {
-            log.severe("There was a problem when creating the SSLContext:");
-            e.printStackTrace();
+            log.log(Level.SEVERE, "There was a problem when creating the SSLContext:", e);
             exceptionEvent.fireAsync(e);
         }
     }
@@ -117,11 +123,14 @@ public class SecretsManagerService {
         KeyStore ks = KeyStore.getInstance(KeyStoreType.PKCS12.getKeyStoreType());
         ks.load(certificateInputStream, connectorTlsCertAuthStorePwd.toCharArray());
 
-        KeyManagerFactory kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
-        kmf.init(ks, connectorTlsCertAuthStorePwd.toCharArray());
+        keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagerFactory.init(ks, connectorTlsCertAuthStorePwd.toCharArray());
 
-        sslContext.init(kmf.getKeyManagers(), new TrustManager[]{new SSLUtilities.FakeX509TrustManager()},
-                null);
+        sslContext.init(
+            keyManagerFactory.getKeyManagers(),
+            new TrustManager[]{new SSLUtilities.FakeX509TrustManager()},
+            null
+        );
         return sslContext;
     }
 
@@ -142,6 +151,41 @@ public class SecretsManagerService {
         return sslContext;
     }
 
+    public static KeyManagerFactory initSSLContext(InputStream certInputStream, String certPass) throws Exception {
+        SSLContext sslContext = SSLContext.getInstance(SslContextType.TLS.getSslContextType());
+
+        KeyStore ks = KeyStore.getInstance(KeyStoreType.PKCS12.getKeyStoreType());
+        ks.load(certInputStream, certPass.toCharArray());
+        KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+        keyManagerFactory.init(ks, certPass.toCharArray());
+        sslContext.init(
+            keyManagerFactory.getKeyManagers(),
+            new TrustManager[]{new SSLUtilities.FakeX509TrustManager()},
+            null
+        );
+
+        System.setProperty("javax.xml.accessExternalDTD", "all");
+        System.setProperty("jdk.internal.httpclient.disableHostnameVerification", "true");
+
+        return keyManagerFactory;
+    }
+
+    @Override
+    public KeyManagerFactory getKeyManagerFactory(KonnektorConfig config) {
+        IUserConfigurations userConfigurations = config.getUserConfigurations();
+        String clientCertificate = userConfigurations.getClientCertificate();
+        if (clientCertificate == null) {
+            return keyManagerFactory;
+        } else {
+            byte[] clientCertificateBytes = getClientCertificateBytes(clientCertificate);
+            try (ByteArrayInputStream certInputStream = new ByteArrayInputStream(clientCertificateBytes)) {
+                return initSSLContext(certInputStream, userConfigurations.getClientCertificatePassword());
+            } catch (Exception e) {
+                log.log(Level.SEVERE, "Could not create keyManagerFactory", e);
+            }
+        }
+        return null;
+    }
 
     //METHODS USED IN TESTS
     KeyStore createTrustStore(String trustStoreFilePath, KeyStoreType keyStoreType, char[] keyStorePassword)

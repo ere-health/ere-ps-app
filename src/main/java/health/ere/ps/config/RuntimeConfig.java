@@ -1,5 +1,14 @@
 package health.ere.ps.config;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import de.health.service.config.api.IRuntimeConfig;
+import de.health.service.config.api.IUserConfigurations;
+import health.ere.ps.model.config.UserConfigurations;
+import jakarta.enterprise.inject.Alternative;
+import jakarta.enterprise.inject.spi.CDI;
+import jakarta.json.JsonObject;
+import jakarta.servlet.http.HttpServletRequest;
+
 import java.net.MalformedURLException;
 import java.net.URL;
 import java.util.Objects;
@@ -7,17 +16,12 @@ import java.util.Optional;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
-import health.ere.ps.model.config.UserConfigurations;
-import jakarta.enterprise.inject.Alternative;
-import jakarta.enterprise.inject.spi.CDI;
-import jakarta.json.JsonObject;
-import jakarta.servlet.http.HttpServletRequest;
-
 @Alternative
-public class RuntimeConfig extends UserConfig {
+@JsonIgnoreProperties({"auth", "konnektorAuth"})
+public class RuntimeConfig extends UserConfig implements IRuntimeConfig {
 
-    private static Logger log = Logger.getLogger(RuntimeConfig.class.getName());
-    
+    private static final Logger log = Logger.getLogger(RuntimeConfig.class.getName());
+
     protected String eHBAHandle = null;
     protected String SMCBHandle = null;
     protected boolean sendPreview = true;
@@ -37,6 +41,11 @@ public class RuntimeConfig extends UserConfig {
         } catch(IllegalStateException ex) {
             log.log(Level.SEVERE, "Was not able to copy values from user config", ex);
         }
+    }
+
+    public RuntimeConfig(IUserConfigurations userConfigurations) {
+        this();
+        this.updateProperties(userConfigurations);
     }
 
     // for unit test
@@ -59,7 +68,7 @@ public class RuntimeConfig extends UserConfig {
             this.defaultPruefnummer = userConfig.getPruefnummer();
 
             this.defaultMuster16TemplateProfile = userConfig.getMuster16TemplateConfiguration();
-            this.updateProperties(userConfig.getConfigurations());
+            this.updateProperties(userConfig.getUserConfigurations());
         } catch(Exception ex) {
             log.log(Level.SEVERE, "Was not able to copy values from user config", ex);
         }
@@ -95,7 +104,7 @@ public class RuntimeConfig extends UserConfig {
             this.sendPreview = !httpServletRequest.getHeader("X-sendPreview").equalsIgnoreCase("false");
         }
 
-        this.updateProperties(this.getConfigurations().updateWithRequest(httpServletRequest));
+        this.updateProperties(getUserConfigurations().updateWithRequest(httpServletRequest));
     }
 
     public void updateConfigurationsWithJsonObject(JsonObject object) {
@@ -199,10 +208,25 @@ public class RuntimeConfig extends UserConfig {
 
     public String getConnectorAddress() {
         try {
+            if(getConnectorBaseURL() == null) {
+                return null;
+            }
             return new URL(getConnectorBaseURL()).getHost();
         } catch (MalformedURLException e) {
             throw new RuntimeException(e);
         }
     }
 
+    @Override
+    public String toString() {
+        return "RuntimeConfig{" +
+               "eHBAHandle='" + eHBAHandle + '\'' +
+               ", SMCBHandle='" + SMCBHandle + '\'' +
+               ", sendPreview=" + sendPreview +
+               ", idpBaseURL='" + idpBaseURL + '\'' +
+               ", idpAuthRequestRedirectURL='" + idpAuthRequestRedirectURL + '\'' +
+               ", idpClientId='" + idpClientId + '\'' +
+               ", prescriptionServerURL='" + prescriptionServerURL + '\'' +
+               "}, parent: " + super.toString();
+    }
 }
