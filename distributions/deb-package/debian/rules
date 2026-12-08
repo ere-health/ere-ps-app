@@ -1,20 +1,33 @@
 #!/usr/bin/make -f
-DEB_PACKAGE = ere-health
-DEB_VERSION = 1.0.0
+# Package name and version come from debian/changelog.
+include /usr/share/dpkg/pkg-info.mk
+
+PKG      := $(DEB_SOURCE)
+SRC      := ../$(DEB_SOURCE)_$(DEB_VERSION_UPSTREAM)
+APP      := debian/$(PKG)/opt/$(PKG)
+DEFAULTS := debian/$(PKG)/usr/share/$(PKG)/defaults
+# Set MVN in the environment to build with another Maven.
+MVN      ?= mvn
 
 %:
 	dh $@
 
 override_dh_auto_build:
-	/home/manuel/apache-maven-3.9.5/bin/mvn -f ../${DEB_PACKAGE}_${DEB_VERSION} install
+	$(MVN) -B -ntp -f $(SRC) install
 
 override_dh_auto_install:
-	# Installieren Sie das gebaute Paket
-	mkdir -p $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}
-	mkdir -p $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}/config
-	cp -r ../${DEB_PACKAGE}_${DEB_VERSION}/target/quarkus-app/* $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}/
-	cp ../${DEB_PACKAGE}_${DEB_VERSION}/jmx_prometheus_javaagent-1.0.1.jar $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}/
-	cp ../${DEB_PACKAGE}_${DEB_VERSION}/src/main/resources/application.properties $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}/config
-	cp ../${DEB_PACKAGE}_${DEB_VERSION}/src/main/resources/prometheus.yaml $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}/
-	cp -r ../${DEB_PACKAGE}_${DEB_VERSION}/prometheus $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}/prometheus/
-	cp ../${DEB_PACKAGE}_${DEB_VERSION}/run.sh $(CURDIR)/debian/${DEB_PACKAGE}/opt/${DEB_PACKAGE}/
+	# Program files: replaced on every upgrade.
+	install -d $(APP)
+	cp -r $(SRC)/target/quarkus-app/app $(SRC)/target/quarkus-app/lib $(SRC)/target/quarkus-app/quarkus $(APP)/
+	install -m 0644 $(SRC)/target/quarkus-app/quarkus-run.jar $(APP)/
+	install -m 0644 $(SRC)/target/quarkus-app/quarkus-app-dependencies.txt $(APP)/
+	install -m 0644 $(SRC)/jmx_prometheus_javaagent-1.0.1.jar $(APP)/
+	install -m 0755 debian/launcher/run.sh $(APP)/run.sh
+	# Defaults for the local configuration: postinst copies a default only
+	# where the local file is missing.
+	install -d $(DEFAULTS)/config $(DEFAULTS)/prometheus
+	install -m 0644 $(SRC)/src/main/resources/application.properties $(DEFAULTS)/config/
+	install -m 0644 $(SRC)/src/main/resources/prometheus.yaml $(DEFAULTS)/
+	install -m 0644 $(SRC)/prometheus/prometheus.jks $(DEFAULTS)/prometheus/
+	install -m 0644 $(SRC)/target/quarkus-app/server.keystore $(DEFAULTS)/
+	install -m 0644 debian/launcher/default-env $(DEFAULTS)/default-env

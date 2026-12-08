@@ -1,0 +1,61 @@
+ere-health for Debian and Ubuntu
+================================
+
+Layout
+------
+/opt/ere-health                  program files, replaced on every upgrade
+/opt/ere-health/run.sh           start script, replaced on every upgrade
+/etc/default/ere-health          local settings: Quarkus profile, JVM options
+/opt/ere-health/config/          local configuration, also written by the service
+/usr/share/ere-health/defaults/  defaults of all local configuration files
+
+Local configuration
+-------------------
+These files are local configuration:
+
+  /etc/default/ere-health
+  /opt/ere-health/config/application.properties
+  /opt/ere-health/prometheus.yaml
+  /opt/ere-health/prometheus/prometheus.jks
+  /opt/ere-health/server.keystore
+
+The package installs a default where a file is missing and never changes an
+existing file. If the default of a new version differs from the local file,
+it is stored next to it as <file>.dpkg-dist. Compare with:
+
+  diff /opt/ere-health/config/application.properties{,.dpkg-dist}
+
+Settings that are missing in config/application.properties take the value
+built into the program.
+
+Upgrade from 1.0.0-17 and older
+-------------------------------
+Older versions shipped the configuration and a start script with a fixed
+profile as package files and overwrote local changes. On the first upgrade
+to this version:
+
+  * the existing configuration files are kept as they are,
+  * the JVM options and the profile of the existing run.sh are written to
+    /etc/default/ere-health,
+  * the previous run.sh is kept as /opt/ere-health/run.sh.dpkg-old.
+
+Check /etc/default/ere-health after that upgrade. If run.sh.dpkg-old could
+not be read, the upgrade prints a warning and writes the defaults.
+
+Service
+-------
+A new installation enables and starts the service, an upgrade restarts it.
+The default profile is PU. To install without starting the service, put a policy-rc.d in place for the
+installation:
+
+  printf '#!/bin/sh
+exit 101
+' > /usr/sbin/policy-rc.d
+  chmod 755 /usr/sbin/policy-rc.d
+  apt install ./<package>.deb
+  rm /usr/sbin/policy-rc.d
+
+Removal
+-------
+"apt remove" keeps the configuration. "apt purge" deletes the files listed
+above. Data written by the service below /opt/ere-health is not deleted.

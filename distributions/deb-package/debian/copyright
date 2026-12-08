@@ -1,0 +1,16 @@
+Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
+Upstream-Name: ere-ps-app
+Source: https://github.com/ere-health/ere-ps-app
+
+Files: *
+Copyright: Copyright (C) ere.health contributors
+License: GPL-3
+ This program is free software: you can redistribute it and/or modify it
+ under the terms of the GNU General Public License as published by the Free
+ Software Foundation, version 3.
+ .
+ On Debian systems the full text of the GNU General Public License version 3
+ can be found in /usr/share/common-licenses/GPL-3.
+ .
+ The package bundles third-party Java libraries under their own licenses;
+ they are listed in /opt/ere-health/quarkus-app-dependencies.txt.

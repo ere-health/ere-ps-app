@@ -1,0 +1,17 @@
+# Results of a package build (see build.sh and clean.sh)
+/*_*/
+/*.orig.tar.gz
+/*.debian.tar.xz
+/*.dsc
+/*.build
+/*.buildinfo
+/*.changes
+/*.deb
+/deb-package/debian/.debhelper/
+/deb-package/debian/files
+/deb-package/debian/debhelper-build-stamp
+/deb-package/debian/*.debhelper
+/deb-package/debian/*.debhelper.log
+/deb-package/debian/*.substvars
+/deb-package/debian/*.service
+/deb-package/debian/ere-health/

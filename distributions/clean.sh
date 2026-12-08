@@ -1,18 +1,14 @@
 #!/bin/bash
+# Removes everything a package build leaves behind.
+set -euo pipefail
+cd "$(dirname "$0")"
 
-echo 'Cleaning package...'
+PKG=$(dpkg-parsechangelog -l deb-package/debian/changelog -S Source)
 
-DPKG_BUILD_PACKAGE="ere-health"
-DEB_VERSION="1.0.0"
-PATCH="17"
-
-rm -R ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}
-rm ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}.orig.tar.gz
-rm ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-${PATCH}_amd64.build
-rm ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-${PATCH}_amd64.buildinfo
-rm ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-${PATCH}_amd64.changes
-rm ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-${PATCH}.debian.tar.xz
-rm ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-${PATCH}.dsc
-rm ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-${PATCH}_all.deb
-rm -R deb-package/debian/ere-health
-rm -R deb-package/debian/.debhelper
+rm -rf "${PKG}"_*/
+rm -f "${PKG}"_*.orig.tar.gz "${PKG}"_*.debian.tar.xz "${PKG}"_*.dsc \
+      "${PKG}"_*.build "${PKG}"_*.buildinfo "${PKG}"_*.changes "${PKG}"_*.deb
+rm -rf "deb-package/debian/${PKG}" deb-package/debian/.debhelper
+rm -f deb-package/debian/files deb-package/debian/debhelper-build-stamp \
+      deb-package/debian/*.debhelper deb-package/debian/*.debhelper.log \
+      deb-package/debian/*.substvars "deb-package/debian/${PKG}.service"

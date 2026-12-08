@@ -1,8 +1,144 @@
-#!/bin/bash
+#!/bin/sh
+# postinst of ere-health
+#
+# - puts local configuration back that preinst saved
+# - installs a default for every configuration file that does not exist
+# - never overwrites an existing configuration file; a changed default is
+#   stored next to it as <file>.dpkg-dist
+# - creates /etc/default/ere-health once, taking over the options of an older
+#   start script if there is one
 set -e
-echo 'Post-install script running...'
-echo 'Add ere-health user'
-adduser --home /opt/ere-health --gecos "" --disabled-password  ere-health
-echo 'Set user of /opt/ere-health to ere-health'
-chown -R ere-health:ere-health /opt/ere-health
+
+PKG=ere-health
+BASE=/opt/$PKG
+DEFAULTS=/usr/share/$PKG/defaults
+LOCAL_CONFIG="config/application.properties prometheus.yaml prometheus/prometheus.jks server.keystore"
+OWNER=root:root
+DEFAULT_JAVA_OPTS="-javaagent:jmx_prometheus_javaagent-1.0.1.jar=20001:prometheus.yaml"
+DEFAULT_PROFILE="PU"
+
+# Escape a value for use inside double quotes in a shell file.
+shell_escape() {
+    printf '%s' "$1" | sed -e 's/[\\"$`]/\\&/g'
+}
+
+restore_saved_config() {
+    for f in $LOCAL_CONFIG; do
+        if [ -f "$BASE/$f.dpkg-keep" ]; then
+            if [ -e "$BASE/$f" ]; then
+                rm -f "$BASE/$f.dpkg-keep"
+            else
+                mv "$BASE/$f.dpkg-keep" "$BASE/$f"
+            fi
+        fi
+    done
+}
+
+install_missing_config() {
+    for f in $LOCAL_CONFIG; do
+        if [ ! -e "$BASE/$f" ]; then
+            install -D -m 0640 -o "${OWNER%:*}" -g "${OWNER#*:}" "$DEFAULTS/$f" "$BASE/$f"
+            echo "$PKG: installed default $BASE/$f"
+        elif cmp -s "$DEFAULTS/$f" "$BASE/$f"; then
+            rm -f "$BASE/$f.dpkg-dist"
+        else
+            install -m 0640 -o "${OWNER%:*}" -g "${OWNER#*:}" "$DEFAULTS/$f" "$BASE/$f.dpkg-dist"
+        fi
+    done
+}
+
+# Read the java command of an older start script.
+# Prints four lines: ok, JVM options, Quarkus profile, application arguments.
+parse_old_start_script() {
+    sed -e 's/[[:space:]]*$//' "$1" \
+        | sed -e ':a' -e '/\\$/N' -e 's/\\\n/ /' -e 'ta' \
+        | grep -v '^[[:space:]]*#' \
+        | awk '
+            {
+                n = split($0, t, /[ \t]+/); j = 0; k = 0
+                for (i = 1; i <= n; i++) {
+                    if (!j && t[i] ~ /(^|\/)java$/) j = i
+                    if (j && !k && t[i] == "-jar") k = i
+                }
+                if (j && k) {
+                    o = ""; p = ""; a = ""
+                    for (i = j + 1; i < k; i++) {
+                        if (t[i] ~ /^-Dquarkus\.profile=/) p = substr(t[i], 19)
+                        else if (t[i] != "") o = o (o == "" ? "" : " ") t[i]
+                    }
+                    for (i = k + 2; i <= n; i++)
+                        if (t[i] != "") a = a (a == "" ? "" : " ") t[i]
+                    found = 1; O = o; P = p; A = a
+                }
+            }
+            END { if (found) { print "ok"; print O; print P; print A } }'
+}
+
+create_default_file() {
+    target=/etc/default/$PKG
+    [ -e "$target" ] && return 0
+
+    opts=$DEFAULT_JAVA_OPTS
+    profile=$DEFAULT_PROFILE
+    args=""
+    old=$BASE/run.sh.dpkg-old
+    if [ -f "$old" ]; then
+        parsed=$(parse_old_start_script "$old" || true)
+        if [ "$(printf '%s\n' "$parsed" | sed -n 1p)" = "ok" ] \
+           && ! printf '%s\n' "$parsed" | sed -n '2,4p' | grep -q '[][<>|&;(){}$`"'"'"'\\]'; then
+            opts=$(printf '%s\n' "$parsed" | sed -n 2p)
+            p=$(printf '%s\n' "$parsed" | sed -n 3p)
+            [ -n "$p" ] && profile=$p
+            args=$(printf '%s\n' "$parsed" | sed -n 4p)
+            echo "$PKG: took over the options of the previous start script into $target"
+            echo "$PKG: the previous start script is kept as $old"
+        else
+            echo "$PKG: WARNING: could not read the options of $old." >&2
+            echo "$PKG: WARNING: $target contains the defaults; compare both files before starting the service." >&2
+        fi
+    fi
+
+    V_OPTS=$(shell_escape "$opts") V_PROFILE=$(shell_escape "$profile") V_ARGS=$(shell_escape "$args") \
+    awk '
+        function repl(s, key, val,   i) {
+            while ((i = index(s, key)) > 0)
+                s = substr(s, 1, i - 1) val substr(s, i + length(key))
+            return s
+        }
+        {
+            $0 = repl($0, "@JAVA_OPTS@", ENVIRON["V_OPTS"])
+            $0 = repl($0, "@PROFILE@", ENVIRON["V_PROFILE"])
+            $0 = repl($0, "@ARGS@", ENVIRON["V_ARGS"])
+            print
+        }' "$DEFAULTS/default-env" > "$target.dpkg-new"
+    chmod 0644 "$target.dpkg-new"
+    mv "$target.dpkg-new" "$target"
+}
+
+# The unit runs the service as root. Versions up to 1.0.0-17 created a login
+# user "ere-health", gave it the program files and deleted it again on every
+# upgrade. Nothing ran as that user. Files it left behind go back to root.
+setup_account() {
+    :
+}
+
+fix_ownership() {
+    find "$BASE" -xdev \( -nouser -o -nogroup \) -exec chown -h root:root {} +
+}
+
+case "$1" in
+    configure)
+        setup_account
+        restore_saved_config
+        install_missing_config
+        create_default_file
+        fix_ownership
+        ;;
+    abort-upgrade|abort-remove|abort-deconfigure)
+        restore_saved_config
+        ;;
+esac
+
 #DEBHELPER#
+
+exit 0

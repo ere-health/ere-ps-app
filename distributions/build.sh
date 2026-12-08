@@ -1,27 +1,36 @@
 #!/bin/bash
+# Builds the Debian package from this checkout.
+#
+# Package name and version come from deb-package/debian/changelog; add a new
+# entry there (dch) before building a new version.
+#
+#   MVN=/path/to/mvn   use another Maven than the one in PATH
+#   SIGN=0             do not sign the package with debsigs
+set -euo pipefail
+cd "$(dirname "$0")"
 
-echo 'Building package...'
+PKG=$(dpkg-parsechangelog -l deb-package/debian/changelog -S Source)
+VERSION=$(dpkg-parsechangelog -l deb-package/debian/changelog -S Version)
+UPSTREAM=${VERSION%-*}
+SRC=${PKG}_${UPSTREAM}
+MVN=${MVN:-mvn}
+export MVN
 
-DPKG_BUILD_PACKAGE="ere-health"
-DEB_VERSION="1.0.0"
+echo "Building ${PKG} ${VERSION}..."
 
-mkdir ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}
-mkdir -p ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/src
-cp -r ../src/main ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/src
-cp -r ../pom.xml ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/pom.xml
-mkdir ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/config
-cp ../src/main/resources/application.properties ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/config/
-mkdir ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/log
-cp -r ../prometheus ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/
-cp ../linux-service/run.sh ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/
-# Polykit rules file
-mvn -U dependency:copy -Dartifact=io.prometheus.jmx:jmx_prometheus_javaagent:1.0.1:jar -DoutputDirectory=${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/
-cp ../linux-service/${DPKG_BUILD_PACKAGE}.service deb-package/debian/
+./clean.sh
+mkdir -p "${SRC}/src"
+cp -r ../src/main "${SRC}/src/"
+cp ../pom.xml "${SRC}/"
+cp -r ../prometheus "${SRC}/"
+"${MVN}" -B -ntp -U dependency:copy -Dartifact=io.prometheus.jmx:jmx_prometheus_javaagent:1.0.1:jar -DoutputDirectory="${SRC}/"
+cp "../linux-service/${PKG}.service" deb-package/debian/
 
-tar czf ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}.orig.tar.gz ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}/
-cd deb-package
-debuild -us -uc
-cd ..
-debsigs --sign=origin ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-17_all.deb
-# reprepro -V --basedir ~/public_html/apt/ includedeb jammy ere-health_1.0.0-17_all.deb
-# rsync -va /home/manuel/public_html/apt/ ec2-user@packages.service-health.de:/srv/www/vhosts/packages.service-health.de
+tar czf "${SRC}.orig.tar.gz" "${SRC}/"
+(cd deb-package && debuild --preserve-envvar MVN --preserve-envvar SIGNING_KEYSTORE -us -uc)
+
+if [ "${SIGN:-1}" = "1" ]; then
+    debsigs --sign=origin "${PKG}_${VERSION}_all.deb"
+fi
+echo "Built $(pwd)/${PKG}_${VERSION}_all.deb"
+# Publishing: see release/README.md in the cardlink-ansible repository.

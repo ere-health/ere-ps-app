@@ -3,11 +3,19 @@ Section: misc
 Priority: optional
 Maintainer: Manuel Blechschmidt <manuel.blechschmidt@service-health.de>
 Homepage: https://ere.health
-Standards-Version: 4.5.0
-Build-Depends: debhelper (>= 10), maven
+Standards-Version: 4.6.2
+Rules-Requires-Root: no
+Build-Depends: debhelper-compat (= 13), maven, openjdk-21-jdk-headless
 
 Package: ere-health
 Architecture: all
-Depends: openjdk-21-jdk-headless, systemd, adduser, ${shlibs:Depends}, ${misc:Depends}
-Description: This package installs the ere-health software on your system.
- It is a software to create and accept e-prescriptions.
+Pre-Depends: ${misc:Pre-Depends}
+Depends: openjdk-21-jdk-headless, ${misc:Depends}
+Description: e-prescription service for the German Telematikinfrastruktur
+ ere.health creates, signs and accepts electronic prescriptions (E-Rezept)
+ through a Konnektor. It serves doctors' practices and pharmacies and
+ delivers prescriptions to the eHealth CardLink service.
+ .
+ The program is installed in /opt/ere-health. Local settings are kept in
+ /etc/default/ere-health and /opt/ere-health/config and are never
+ overwritten by an upgrade.

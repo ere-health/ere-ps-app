@@ -1,3 +1,21 @@
+ere-health (1.0.0-18) stable; urgency=medium
+
+  * Release from main at 9a718ef1 (INFRA-2701): first release with the
+    doctor and the pharmacy version merged again.
+  * Packaging: local configuration is no longer shipped as package files
+    and is never overwritten. Defaults are in /usr/share/ere-health/defaults;
+    a missing file is created from its default, a changed default is
+    stored as <file>.dpkg-dist.
+  * Packaging: JVM options and the Quarkus profile are set in /etc/default/ere-health.
+    run.sh is a fixed start script; the options of an existing run.sh are
+    taken over on the first upgrade.
+  * Packaging: the login user ere-health is no longer created and deleted
+    on every upgrade; the service runs as root as before.
+  * Packaging: debhelper compat 13, version taken from this changelog,
+    no build paths of a developer machine. See README.Debian.
+
+ -- Manuel Blechschmidt <manuel.blechschmidt@service-health.de>  Tue, 08 Dec 2026 15:25:18 -0500
+
 ere-health (1.0.0-17) stable; urgency=low
 
   * Release Notes: https://incentergy.atlassian.net/wiki/spaces/NFCKT/pages/1219952641/Release+Notes+-+E-Rezept+ere.health+-+cardlink.service-health.de-2025-07-09-40ee9c22+-+Jul+09+20+46 
