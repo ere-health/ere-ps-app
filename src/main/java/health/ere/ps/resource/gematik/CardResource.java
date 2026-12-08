@@ -26,6 +26,8 @@ public class CardResource {
 
     @Inject
     UserConfig userConfig;
+    @Inject
+    health.ere.ps.service.connector.certificate.CardCertificateReaderService cardCertificateReaderService;
 
     @Context
     HttpServletRequest httpServletRequest;
@@ -59,5 +61,32 @@ public class CardResource {
     ) throws FaultMessage {
         RuntimeConfig runtimeConfig = extractRuntimeConfigFromHeaders(httpServletRequest, userConfig);
         return connectorCardsService.getPinStatus(cardHandle, pinType, runtimeConfig);
+    }
+
+    /**
+     * Diagnostics: reads the ECC and the RSA AUT certificate of a card and lets the connector verify both.
+     */
+    @GET
+    @Path("/aut-certificates")
+    @jakarta.ws.rs.Produces("text/plain")
+    public String autCertificates(@QueryParam("cardHandle") String cardHandle) {
+        RuntimeConfig runtimeConfig = extractRuntimeConfigFromHeaders(httpServletRequest, userConfig);
+        StringBuilder result = new StringBuilder();
+        for (de.gematik.ws.conn.certificateservice.v6.CryptType crypt : de.gematik.ws.conn.certificateservice.v6.CryptType.values()) {
+            result.append(crypt).append(": ");
+            try {
+                byte[] der = cardCertificateReaderService.doReadCardCertificate(cardHandle, runtimeConfig, crypt)
+                    .getX509DataInfoList().getX509DataInfo().get(0).getX509Data().getX509Certificate();
+                java.security.cert.X509Certificate certificate = health.ere.ps.service.idp.crypto.CryptoLoader.getCertificateFromAsn1DERCertBytes(der);
+                result.append(String.format("algorithm=%s, serial=%s, issuer=%s, valid %s - %s, connector check: %s",
+                    certificate.getPublicKey().getAlgorithm(), certificate.getSerialNumber().toString(16),
+                    certificate.getIssuerX500Principal(), certificate.getNotBefore(), certificate.getNotAfter(),
+                    cardCertificateReaderService.verifyCertificate(certificate, runtimeConfig)));
+            } catch (Exception e) {
+                result.append("could not read certificate: ").append(e).append(e.getCause() != null ? " / " + e.getCause() : "");
+            }
+            result.append("\n");
+        }
+        return result.toString();
     }
 }

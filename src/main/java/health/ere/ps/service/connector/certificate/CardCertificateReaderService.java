@@ -164,4 +164,33 @@ public class CardCertificateReaderService {
 
         return readCardCertificateResponse;
     }
+
+    /**
+     * Lets the connector verify a certificate (TUC_KON_037, incl. the OCSP check inside the TI).
+     * Used for diagnostics, e.g. when the IDP rejects the AUT certificate.
+     *
+     * @return human readable verification result, never throws
+     */
+    public String verifyCertificate(X509Certificate certificate, RuntimeConfig runtimeConfig) {
+        try {
+            Holder<Status> statusHolder = new Holder<>();
+            Holder<de.gematik.ws.conn.certificateservice.v6.VerifyCertificateResponse.VerificationStatus> verificationHolder = new Holder<>();
+            Holder<de.gematik.ws.conn.certificateservice.v6.VerifyCertificateResponse.RoleList> roleHolder = new Holder<>();
+            connectorServicesProvider.getCertificateServicePortType(runtimeConfig).verifyCertificate(
+                connectorServicesProvider.getContextType(runtimeConfig), certificate.getEncoded(),
+                javax.xml.datatype.DatatypeFactory.newInstance().newXMLGregorianCalendar(new java.util.GregorianCalendar()),
+                statusHolder, verificationHolder, roleHolder);
+            String result = "verificationResult=" + verificationHolder.value.getVerificationResult();
+            if (verificationHolder.value.getError() != null) {
+                result += ", errors=" + verificationHolder.value.getError().getTrace().stream()
+                    .map(t -> t.getCode() + " " + t.getErrorText()).collect(java.util.stream.Collectors.joining("; "));
+            }
+            if (roleHolder.value != null) {
+                result += ", roles=" + roleHolder.value.getRole();
+            }
+            return result;
+        } catch (Exception e) {
+            return "connector could not verify the certificate: " + e;
+        }
+    }
 }

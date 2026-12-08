@@ -97,7 +97,22 @@ public class BearerTokenService {
             X509Certificate x509Certificate = cardCertificateReaderService.retrieveSmcbCardCertificate(
                 cardHandle, runtimeConfig
             );
-            IdpTokenResult idpTokenResult = idpClient.login(x509Certificate, runtimeConfig);
+            IdpTokenResult idpTokenResult;
+            try {
+                idpTokenResult = idpClient.login(x509Certificate, runtimeConfig);
+            } catch (Exception e) {
+                try {
+                    log.warning(String.format(
+                        "IDP rejected the login with the AUT certificate of %s: subject=%s, issuer=%s, serial=%s, valid %s - %s. Connector check: %s",
+                        cardHandle, x509Certificate.getSubjectX500Principal(), x509Certificate.getIssuerX500Principal(),
+                        x509Certificate.getSerialNumber().toString(16), x509Certificate.getNotBefore(), x509Certificate.getNotAfter(),
+                        cardCertificateReaderService.verifyCertificate(x509Certificate, runtimeConfig)));
+                } catch (Exception diagnosticsException) {
+                    // the diagnostics must never hide the reason why the IDP rejected the login
+                    log.warning("IDP rejected the login with the AUT certificate of " + cardHandle + ", diagnostics failed: " + diagnosticsException);
+                }
+                throw e;
+            }
 
             JsonWebToken accessToken = idpTokenResult.getAccessToken();
             ZonedDateTime expiresAt = accessToken.getExpiresAt();
