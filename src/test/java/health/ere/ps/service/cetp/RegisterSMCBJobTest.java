@@ -42,4 +42,31 @@ public class RegisterSMCBJobTest {
         assertEquals(1, registerSMCBJob.cardlinkWebsocketClients.size());
         registerSMCBJob.registerSmcbMaintenance();
     }
+
+    @Test
+    public void practiceSmcbGetsNoWebsocket() throws Exception {
+        RegisterSMCBJob registerSMCBJob = getRegisterSMCBJob();
+        Card pharmacy = mock(Card.class);
+        when(pharmacy.getCardHandle()).thenReturn("SMC-B-4");
+        Card practice = mock(Card.class);
+        when(practice.getCardHandle()).thenReturn("SMC-B-66");
+        Card unreadable = mock(Card.class);
+        when(unreadable.getCardHandle()).thenReturn("SMC-B-99");
+        when(registerSMCBJob.konnektorClient.getCards(any(), any())).thenReturn(List.of(pharmacy, practice, unreadable));
+
+        registerSMCBJob.cardCertificateReaderService = mock(health.ere.ps.service.connector.certificate.CardCertificateReaderService.class);
+        when(registerSMCBJob.cardCertificateReaderService.retrieveSmcbCardCertificate(org.mockito.ArgumentMatchers.eq("SMC-B-4"), any()))
+            .thenReturn(health.ere.ps.service.connector.certificate.SmcbProfessionTest.certificate(
+                health.ere.ps.service.connector.certificate.SmcbProfession.OID_OEFFENTLICHE_APOTHEKE, "3-SMC-B-Testkarte-883110000147807"));
+        when(registerSMCBJob.cardCertificateReaderService.retrieveSmcbCardCertificate(org.mockito.ArgumentMatchers.eq("SMC-B-66"), any()))
+            .thenReturn(health.ere.ps.service.connector.certificate.SmcbProfessionTest.certificate(
+                health.ere.ps.service.connector.certificate.SmcbProfessionTest.OID_PRAXIS_ARZT, "1-SMC-B-Testkarte-883110000141773"));
+        when(registerSMCBJob.cardCertificateReaderService.retrieveSmcbCardCertificate(org.mockito.ArgumentMatchers.eq("SMC-B-99"), any()))
+            .thenThrow(new health.ere.ps.exception.connector.ConnectorCardCertificateReadException("not readable"));
+
+        registerSMCBJob.initWSClients();
+
+        // the pharmacy and the card whose certificate cannot be read are kept, the practice is skipped
+        assertEquals(2, registerSMCBJob.cardlinkWebsocketClients.size());
+    }
 }

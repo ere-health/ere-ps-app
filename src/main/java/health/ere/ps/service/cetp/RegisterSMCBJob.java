@@ -10,12 +10,16 @@ import health.ere.ps.config.RuntimeConfig;
 import health.ere.ps.jmx.SubscriptionsMXBean;
 import health.ere.ps.jmx.SubscriptionsMXBeanImpl;
 import health.ere.ps.service.cardlink.EreJwtConfigurator;
+import health.ere.ps.service.connector.certificate.CardCertificateReaderService;
+import health.ere.ps.service.connector.certificate.SmcbProfession;
 import health.ere.ps.service.connector.provider.KonnektorKey;
 import health.ere.ps.service.idp.BearerTokenService;
 import health.ere.ps.startup.StartableService;
 import io.quarkus.scheduler.Scheduled;
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.inject.Inject;
+
+import java.security.cert.X509Certificate;
 
 import java.util.ArrayList;
 import java.util.Collection;
@@ -46,6 +50,9 @@ public class RegisterSMCBJob extends StartableService {
 
     @Inject
     KonnektorsConfigs konnektorsConfigs;
+
+    @Inject
+    CardCertificateReaderService cardCertificateReaderService;
 
     int counter = 0;
 
@@ -93,9 +100,12 @@ public class RegisterSMCBJob extends StartableService {
                     cards = List.of(new Card());
                 }
                 for (Card card : cards) {
-                    log.info("Creating Websockets for SMC-B: " + card.getCardHandle());
                     RuntimeConfig userRuntimeConfig = new RuntimeConfig(config.getUserConfigurations());
                     userRuntimeConfig.setSMCBHandle(card.getCardHandle());
+                    if (!isPharmacySmcb(card, userRuntimeConfig)) {
+                        continue;
+                    }
+                    log.info("Creating Websockets for SMC-B: " + card.getCardHandle());
                     cardlinkWebsocketClients.add(
                         new CardlinkWebsocketClient(
                             config.getCardlinkEndpoint(),
@@ -112,6 +122,32 @@ public class RegisterSMCBJob extends StartableService {
                     );
                 }
             });
+        }
+    }
+
+    /**
+     * Only pharmacies are registered at the cardlink server. An SMC-B of another institution (e.g. a medical
+     * practice) in the same workplace must not get a websocket: its IDP login fails every maintenance run and, with
+     * an unverified PIN, hangs in the connector. A card whose institution type cannot be determined is kept.
+     */
+    boolean isPharmacySmcb(Card card, RuntimeConfig runtimeConfig) {
+        String cardHandle = card.getCardHandle();
+        if (cardHandle == null || cardCertificateReaderService == null) {
+            return true;
+        }
+        try {
+            X509Certificate certificate = cardCertificateReaderService.retrieveSmcbCardCertificate(cardHandle, runtimeConfig);
+            if (SmcbProfession.isPharmacyOrUnknown(certificate)) {
+                return true;
+            }
+            log.info(String.format(
+                "No websocket for SMC-B %s (%s): not a pharmacy, professionOIDs=%s",
+                cardHandle, card.getCardHolderName(), SmcbProfession.professionOids(certificate)
+            ));
+            return false;
+        } catch (Exception e) {
+            log.log(Level.WARNING, "Could not determine the institution type of SMC-B " + cardHandle + ", it is kept", e);
+            return true;
         }
     }
 
