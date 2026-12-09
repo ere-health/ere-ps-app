@@ -1,3 +1,17 @@
+ere-health (1.0.0-19) stable; urgency=medium
+
+  * ERE-802: RegisterSMCBJob registers only pharmacy SMC-Bs at the
+    cardlink server. An SMC-B of another institution in the same
+    workplace (e.g. a medical practice) no longer gets a websocket.
+  * ERE-802: The IDP login of the bearer token cache runs on the
+    executor. Callers wait at most
+    BearerTokenService.loadTimeoutInSeconds (default 20) and a failed
+    login is not repeated for BearerTokenService.failureBackoffInSeconds
+    (default 10). A login hanging in the connector can no longer block
+    the event loop threads.
+
+ -- Manuel Blechschmidt <manuel.blechschmidt@service-health.de>  Wed, 09 Dec 2026 14:53:42 -0500
+
 ere-health (1.0.0-18) stable; urgency=medium
 
   * Release from main at 9a718ef1 (INFRA-2701): first release with the
