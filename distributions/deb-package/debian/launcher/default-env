@@ -1,0 +1,11 @@
+# Local settings of the ere-health service.
+#
+# Read by /opt/ere-health/run.sh as a shell file. The package creates this
+# file once and never overwrites it. Restart the service after a change:
+#   systemctl restart ere-health
+
+# Quarkus profile: PU for production, RU for the reference environment.
+QUARKUS_PROFILE="@PROFILE@"
+
+# JVM options placed before -jar, separated by spaces.
+JAVA_OPTS="@JAVA_OPTS@"

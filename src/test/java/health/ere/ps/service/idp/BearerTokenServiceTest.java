@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -322,6 +323,90 @@ class BearerTokenServiceTest {
         verify(mockEvent, times(1)).fireAsync(notNull());
     }
 
+
+    @Test
+    void hangingLoginReleasesAllCallersAfterTheTimeout() throws Exception {
+        var executor = Executors.newCachedThreadPool();
+        var release = new CountDownLatch(1);
+        var logins = new AtomicInteger();
+        try {
+            var bearerTokenService = new BearerTokenService(null, null, null, null, executor, 240, 290, 1, 30) {
+                @Override
+                public String requestBearerToken(RuntimeConfig runtimeConfig) {
+                    logins.incrementAndGet();
+                    try {
+                        // a VerifyPin that waits for a PIN on the card terminal
+                        release.await(60, TimeUnit.SECONDS);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                    }
+                    return "too late";
+                }
+            };
+            var runtimeConfig = new RuntimeConfig();
+            runtimeConfig.setSMCBHandle("SMC-B-66");
+
+            int parallel = 11;
+            var failed = new AtomicInteger();
+            var threads = IntStream.range(0, parallel).mapToObj(i -> new Thread(() -> {
+                try {
+                    bearerTokenService.getBearerToken(runtimeConfig);
+                } catch (RuntimeException e) {
+                    failed.incrementAndGet();
+                }
+            })).toList();
+            long start = System.nanoTime();
+            threads.forEach(Thread::start);
+            for (var t : threads) {
+                t.join(Duration.ofSeconds(10).toMillis());
+            }
+            long millis = Duration.ofNanos(System.nanoTime() - start).toMillis();
+
+            assertEquals(parallel, failed.get(), "every caller gets an exception instead of hanging");
+            assertTrue(millis < 5000, "callers were blocked for " + millis + " ms");
+            assertEquals(1, logins.get(), "all callers share one login");
+
+            // while the failure is fresh nobody is blocked again and no further login is started
+            start = System.nanoTime();
+            assertThrows(RuntimeException.class, () -> bearerTokenService.getBearerToken(runtimeConfig));
+            assertTrue(Duration.ofNanos(System.nanoTime() - start).toMillis() < 500);
+            assertEquals(1, logins.get());
+
+            // other configurations are not affected
+            var other = new RuntimeConfig();
+            other.setSMCBHandle("SMC-B-4");
+            bearerTokenService.addBearerToken(other, "token of the pharmacy");
+            assertEquals("token of the pharmacy", bearerTokenService.getBearerToken(other));
+        } finally {
+            release.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void failedLoginIsRetriedAfterTheBackoff() throws Exception {
+        var logins = new AtomicInteger();
+        var bearerTokenService = new BearerTokenService(null, null, null, null, pool, 240, 290, 5, 1) {
+            @Override
+            public String requestBearerToken(RuntimeConfig runtimeConfig) {
+                if (logins.incrementAndGet() == 1) {
+                    throw new RuntimeException("Idp login did not work");
+                }
+                return "second try";
+            }
+        };
+        var runtimeConfig = new RuntimeConfig();
+        runtimeConfig.setSMCBHandle("SMC-B-4");
+
+        RuntimeException first = assertThrows(RuntimeException.class, () -> bearerTokenService.getBearerToken(runtimeConfig));
+        assertEquals("Idp login did not work", first.getMessage());
+        assertThrows(IllegalStateException.class, () -> bearerTokenService.getBearerToken(runtimeConfig));
+        assertEquals(1, logins.get());
+
+        Thread.sleep(1200);
+        assertEquals("second try", bearerTokenService.getBearerToken(runtimeConfig));
+        assertEquals(2, logins.get());
+    }
 
     @Test
     void testExpiredToken() throws Exception {

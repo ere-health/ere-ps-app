@@ -1,13 +1,36 @@
-#!/bin/bash
-set -e 
-echo 'Post-remove script running...'
-user="ere-health"
-# delete cardlink user if exists
-if id -u "$user" >/dev/null 2>&1; then
-    deluser "$user"
-fi
-if [ $(getent group $user) ]; then
-  delgroup $user;
-fi
-echo "ere-health successfully uninstalled"
+#!/bin/sh
+# postrm of ere-health
+#
+# remove: configuration, data and the service account stay.
+# purge:  configuration created by the package is deleted. Data written by
+#         the service below /opt/ere-health (logs, databases, key material) is
+#         left alone and has to be deleted by hand.
+set -e
+
+PKG=ere-health
+BASE=/opt/$PKG
+LOCAL_CONFIG="config/application.properties prometheus.yaml prometheus/prometheus.jks server.keystore"
+
+case "$1" in
+    purge)
+        for f in $LOCAL_CONFIG; do
+            rm -f "$BASE/$f" "$BASE/$f.dpkg-dist" "$BASE/$f.dpkg-keep"
+        done
+        rm -f "/etc/default/$PKG" "/etc/default/$PKG.dpkg-new" "$BASE/run.sh.dpkg-old"
+        for d in config prometheus jmx; do
+            [ -d "$BASE/$d" ] && rmdir "$BASE/$d" 2>/dev/null || true
+        done
+        rmdir "$BASE" 2>/dev/null || echo "$PKG: $BASE still contains data of the service; delete it by hand if it is no longer needed."
+        ;;
+    abort-install|abort-upgrade)
+        for f in $LOCAL_CONFIG; do
+            if [ -f "$BASE/$f.dpkg-keep" ] && [ ! -e "$BASE/$f" ]; then
+                mv "$BASE/$f.dpkg-keep" "$BASE/$f"
+            fi
+        done
+        ;;
+esac
+
 #DEBHELPER#
+
+exit 0

@@ -1,4 +1,33 @@
-#!/bin/bash
+#!/bin/sh
+# preinst of ere-health
+#
+# Site configuration is never shipped as a package file (see README.Debian).
+# Older versions did ship it. When such a version is replaced, dpkg deletes
+# the files the new version no longer contains. This script keeps a copy so
+# that postinst can put the local files back.
 set -e
-echo 'Pre-install script running...'
+
+PKG=ere-health
+BASE=/opt/$PKG
+LOCAL_CONFIG="config/application.properties prometheus.yaml prometheus/prometheus.jks server.keystore"
+
+case "$1" in
+    install|upgrade)
+        for f in $LOCAL_CONFIG; do
+            if [ -f "$BASE/$f" ] && [ -f "/var/lib/dpkg/info/$PKG.list" ] \
+               && grep -qxF "$BASE/$f" "/var/lib/dpkg/info/$PKG.list"; then
+                cp -p "$BASE/$f" "$BASE/$f.dpkg-keep"
+            fi
+        done
+        # A start script from an older version or from a manual installation
+        # carries the local JVM options. Keep it; postinst migrates the
+        # options to /etc/default/$PKG.
+        if [ -f "$BASE/run.sh" ] && [ ! -e "/etc/default/$PKG" ]; then
+            cp -p "$BASE/run.sh" "$BASE/run.sh.dpkg-old"
+        fi
+        ;;
+esac
+
 #DEBHELPER#
+
+exit 0

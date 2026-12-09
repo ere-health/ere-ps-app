@@ -1,0 +1,5 @@
+# ere-health is a vendor package outside the Debian archive. The FHS reserves
+# /opt/<package> for add-on software, and the operating documentation,
+# monitoring and playbooks refer to /opt/ere-health.
+ere-health: dir-or-file-in-opt *
+ere-health: jar-not-in-usr-share *
