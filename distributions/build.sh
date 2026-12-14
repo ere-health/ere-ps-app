@@ -23,5 +23,5 @@ cd deb-package
 debuild -us -uc
 cd ..
 debsigs --sign=origin ${DPKG_BUILD_PACKAGE}_${DEB_VERSION}-17_all.deb
-# reprepro -V --basedir ~/public_html/apt/ includedeb jammy ere-health_1.0.0-17_all.deb
-# rsync -va /home/manuel/public_html/apt/ ec2-user@packages.service-health.de:/srv/www/vhosts/packages.service-health.de
+# Do not publish from here, and never upload a local reprepro tree to the
+# package server. See "Publishing the Debian package" in the README.
