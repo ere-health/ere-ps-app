@@ -266,6 +266,14 @@ If you want to use the comfort signature you have to pass the user id that you g
 ---
 [Back to top](#Table-of-Contents)
 
+## Publishing the Debian package
+
+The `ere-health` package is not published by hand. Never upload a local copy of
+the repository to the package server: its configuration and database are shared
+by all distributions and packages.
+
+The rules for publishing are described in the internal documentation.
+
 ## Additional Information
 
 For general information and understanding the eRezept / prescribing workflow the [gematik E-Rezept API-Dokumentation](https://github.com/gematik/api-erp)
